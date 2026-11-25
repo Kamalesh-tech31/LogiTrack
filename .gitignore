@@ -62,11 +62,6 @@ temp/
 
 # package-lock.json
 
-# python
-
-**pycache**/
-*.pyc
-
 # mongodb
 
 mongodb-data/
@@ -75,3 +70,6 @@ mongodb-data/
 
 uploads/
 *.log
+*.db
+*.db-shm
+*.db-wal
