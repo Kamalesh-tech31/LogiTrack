@@ -1,7 +1,6 @@
 require("dotenv").config();
 
 const express = require("express");
-const cors = require("cors");
 const connectDB = require("./config/db");
 const deliveryAgentRoutes = require("./routes/deliveryAgents");
 const adminRoutes = require("./routes/adminRoutes");
@@ -14,7 +13,6 @@ const helmet = require("helmet");
 const corsConfig = require("./middleware/corsConfig");
 const errorHandler = require("./middleware/errorHandler");
 const requestLogger = require("./middleware/requestLogger");
-const authenticateToken = require("./middleware/authenticateToken");
 const { globalLimiter } = require("./middleware/rateLimiter");
 
 /* =========================
@@ -22,10 +20,8 @@ const { globalLimiter } = require("./middleware/rateLimiter");
 ========================= */
 const customerProductRoutes = require("./routes/customerProductRoutes");
 const customerOrderRoutes = require("./routes/customerOrderRoutes");
-const orderTrackingRoutes = require("./routes/orderTrackingRoutes");
 const deliveryTrackingRoutes = require("./routes/deliveryTrackingRoutes");
 const customerAnalyticsRoutes = require("./routes/customerAnalyticsRoutes");
-const dashboardStatsRoutes = require("./routes/dashboardStatsRoutes");
 
 /* =========================
    Admin / Delivery Routes
@@ -37,7 +33,6 @@ const deliveryRoutes = require("./routes/deliveries");
 const analyticsRoutes = require("./routes/analyticsRoutes");
 const authRoutes = require("./routes/authRoutes");
 const notificationRoutes = require("./routes/notificationRoutes");
-const locationRoutes = require("./routes/locations");
 
 /* =========================
    App Setup
@@ -104,10 +99,8 @@ app.use("/api/auth", authRoutes);
 ========================= */
 app.use("/api/customer/products", customerProductRoutes);
 app.use("/api/customer/orders", customerOrderRoutes);
-app.use("/api/tracking", orderTrackingRoutes);
 app.use("/api/delivery", deliveryTrackingRoutes);
 app.use("/api/customer/analytics", customerAnalyticsRoutes);
-app.use("/api/stats", dashboardStatsRoutes);
 
 /* =========================
    Admin / Delivery APIs
@@ -119,7 +112,6 @@ app.use("/api/deliveries", deliveryRoutes);
 app.use("/api/delivery-agents", deliveryAgentRoutes);
 app.use("/api/analytics", analyticsRoutes);
 app.use("/api/notifications", notificationRoutes);
-app.use("/api/location-updates", locationRoutes);
 app.use("/api/admin", adminRoutes);
 
 

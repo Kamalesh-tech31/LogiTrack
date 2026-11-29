@@ -1,6 +1,5 @@
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
-const mongoose = require("mongoose");
 
 const User = require("../models/User");
 const RegistrationOtp = require("../models/RegistrationOtp");
@@ -44,8 +43,6 @@ function validatePassword(password) {
   const failedRule = PASSWORD_RULES.find((rule) => !rule.test(password));
   return failedRule ? failedRule.message : null;
 }
-
-const ALLOWED_ROLES = ["Business Owner", "Delivery Agent", "Customer"];
 
 const normalizeUserResponse = (user) => {
   if (!user) {

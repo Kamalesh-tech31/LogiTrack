@@ -2,7 +2,6 @@ const mongoose = require("mongoose");
 const Order = require("../models/Order");
 
 const DeliveryTracking = require("../models/DeliveryTracking");
-const User = require("../models/User");
 const LocationUpdate = require("../models/LocationUpdate");
 
 const resolveOrder = async (orderIdParam) => {

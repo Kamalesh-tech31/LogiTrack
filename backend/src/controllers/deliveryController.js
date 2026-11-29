@@ -1,14 +1,10 @@
 const mongoose = require("mongoose");
-const bcrypt = require("bcryptjs");
-const nodemailer = require("nodemailer");
 const Order = require("../models/Order");
 const User = require("../models/User");
 const LocationUpdate = require("../models/LocationUpdate");
 require("../models/product");
-require("../models/CustomerProduct");
 const {
   getDistanceFromLatLonInKm,
-  computeRouteSequence,
   computeRouteSequenceRoad,
 } = require("../utils/geo");
 const deliveryOtpService = require("../services/deliveryOtpService");
