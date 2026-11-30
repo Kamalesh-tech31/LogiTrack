@@ -4,18 +4,7 @@ const Product = require("../models/product");
 const User = require("../models/User");
 const { createOrderEventNotifications } = require("../services/notificationService");
 const { isBusinessOwner } = require("../services/deliveryOtpService");
-const { geocodeAddress, getAddressSuggestions } = require("../services/geocodingService");
-const fs = require("fs");
-const path = require("path");
-
-// File logging for debugging
-const logToFile = (message) => {
-  const logPath = path.join(__dirname, "../../order-debug.log");
-  const timestamp = new Date().toISOString();
-  try {
-    fs.appendFileSync(logPath, `[${timestamp}] ${message}\n`);
-  } catch {}
-};
+const { geocodeAddress } = require("../services/geocodingService");
 
 // Helper to generate orderId
 const generateOrderId = () =>
@@ -226,7 +215,6 @@ exports.createOrder = async (req, res, next) => {
 
     res.status(201).json({ success: true, data: savedOrder });
   } catch (err) {
-    logToFile(`ORDER CREATION ERROR: ${err.message}`);
     next(err);
   }
 };
@@ -298,28 +286,6 @@ exports.getBusinessOrders = async (req, res, next) => {
   }
 };
 
-// Get customer's orders
-exports.getCustomerOrders = async (req, res, next) => {
-  try {
-    const customerId = req.user?.id || req.user?._id;
-    if (!customerId) {
-      return res.status(401).json({ success: false, message: "Unauthorized" });
-    }
-
-    const orders = await Order.find({ customerId })
-      .sort({ createdAt: -1 })
-      .populate("items.product", "name price images");
-
-    res.json({
-      success: true,
-      count: orders.length,
-      data: orders,
-    });
-  } catch (err) {
-    next(err);
-  }
-};
-
 // Get order by id with relationship authorization
 exports.getOrderById = async (req, res, next) => {
   try {
@@ -368,32 +334,6 @@ exports.getOrderById = async (req, res, next) => {
       success: true,
       data: order,
     });
-  } catch (err) {
-    next(err);
-  }
-};
-
-// Update order status
-exports.updateOrderStatus = async (req, res, next) => {
-  try {
-    const { status } = req.body;
-    const order = await Order.findById(req.params.id);
-
-    if (!order) {
-      return res
-        .status(404)
-        .json({ success: false, message: "Order not found" });
-    }
-
-    order.status = status;
-    if (status === "shipped") order.shippedAt = new Date();
-    if (status === "delivered" || status === "completed")
-      order.deliveredAt = new Date();
-    await order.save();
-
-    await createOrderEventNotifications(order, status);
-
-    res.json({ success: true, data: order });
   } catch (err) {
     next(err);
   }
@@ -484,67 +424,5 @@ exports.deleteOrder = async (req, res, next) => {
     });
   } catch (err) {
     next(err);
-  }
-};
-
-// Geocode address using Geoapify
-exports.geocodeAddressController = async (req, res, next) => {
-  try {
-    const address = req.body?.address || req.query?.address;
-    if (!address || typeof address !== "string" || address.trim().length === 0) {
-      return res.status(400).json({
-        success: false,
-        message: "Delivery address is required for geocoding.",
-      });
-    }
-
-    const result = await geocodeAddress(address);
-    if (!result.success) {
-      return res.status(400).json({
-        success: false,
-        message: result.message,
-      });
-    }
-    return res.status(200).json({
-      success: true,
-      source: result.source,
-      data: result.data,
-    });
-  } catch (err) {
-    console.error("Geocoding controller error:", err);
-    return res.status(500).json({
-      success: false,
-      message: "Failed to geocode the provided address. Please try again.",
-      error: err.message,
-    });
-  }
-};
-
-// Address suggestions / autocomplete endpoint
-exports.getAddressSuggestionsController = async (req, res, next) => {
-  try {
-    const query =
-      req.query?.query ||
-      req.body?.query ||
-      req.query?.text ||
-      req.body?.text;
-    if (!query || typeof query !== "string" || query.trim().length < 2) {
-      return res.status(200).json({
-        success: true,
-        data: [],
-      });
-    }
-
-    const suggestions = await getAddressSuggestions(query.trim());
-    return res.status(200).json({
-      success: true,
-      data: suggestions,
-    });
-  } catch (err) {
-    console.error("Address suggestions error:", err);
-    return res.status(200).json({
-      success: true,
-      data: [],
-    });
   }
 };

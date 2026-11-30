@@ -1,20 +1,4 @@
 const Order = require("../models/Order");
-const orderController = require("./orderController");
-
-exports.createOrder = async (req, res, next) => {
-  try {
-    if (!req.body.userId && req.user) {
-      req.body.userId = req.user.id || req.user._id;
-    }
-    return orderController.createOrder(req, res, next);
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: "Failed to create order",
-      error: error.message,
-    });
-  }
-};
 
 exports.getAllOrders = async (req, res) => {
   try {
@@ -90,58 +74,5 @@ exports.getOrderById = async (req, res) => {
     res
       .status(500)
       .json({ message: "Failed to fetch order", error: error.message });
-  }
-};
-
-exports.updateOrder = async (req, res) => {
-  try {
-    const customerId = req.user?.id || req.user?._id;
-    if (!customerId) {
-      return res.status(401).json({ message: "Unauthorized" });
-    }
-
-    const updatedOrder = await Order.findOneAndUpdate(
-      {
-        _id: req.params.id,
-        customerId,
-      },
-      req.body,
-      {
-        new: true,
-        runValidators: true,
-      },
-    );
-
-    if (!updatedOrder) {
-      return res.status(404).json({ message: "Order not found" });
-    }
-
-    res.status(200).json(updatedOrder);
-  } catch (error) {
-    res
-      .status(500)
-      .json({ message: "Failed to update order", error: error.message });
-  }
-};
-
-exports.deleteOrder = async (req, res) => {
-  try {
-    const customerId = req.user?.id || req.user?._id;
-    if (!customerId) {
-      return res.status(401).json({ message: "Unauthorized" });
-    }
-
-    const deletedOrder = await Order.findOneAndDelete({
-      _id: req.params.id,
-      customerId,
-    });
-    if (!deletedOrder) {
-      return res.status(404).json({ message: "Order not found" });
-    }
-    res.status(200).json({ message: "Order deleted successfully" });
-  } catch (error) {
-    res
-      .status(500)
-      .json({ message: "Failed to delete order", error: error.message });
   }
 };

@@ -5,7 +5,6 @@ const User = require("../models/User");
 const RegistrationOtp = require("../models/RegistrationOtp");
 const Order = require("../models/Order");
 const Product = require("../models/product");
-const Delivery = require("../models/Delivery");
 const uploadToCloudinary = require("../utils/uploadToCloudinary");
 const {
   isGmailAddress,
@@ -74,30 +73,6 @@ function applyProfileUpdates(targetUser, payload) {
 
 const DELETION_CONFIRMATION = "DELETE MY ACCOUNT";
 
-async function markRelatedDeliveriesInactive(orderIds, reason) {
-  if (!orderIds.length) {
-    return;
-  }
-
-  await Delivery.updateMany(
-    { order: { $in: orderIds } },
-    {
-      $set: {
-        assignedAgent: null,
-        status: "Returned",
-        lastUpdated: reason,
-      },
-      $push: {
-        tracking: {
-          status: "Account deleted",
-          message: reason,
-          timestamp: new Date(),
-        },
-      },
-    },
-  ).catch(() => null);
-}
-
 async function cancelOpenOrders(filter, reason) {
   const openOrders = await Order.find({
     ...filter,
@@ -122,8 +97,6 @@ async function cancelOpenOrders(filter, reason) {
       },
     },
   );
-
-  await markRelatedDeliveriesInactive(orderIds, reason);
 
   return openOrders;
 }
@@ -549,23 +522,6 @@ const deleteAccount = async (req, res) => {
           },
         },
       );
-
-      await Delivery.updateMany(
-        { assignedAgent: freshUser._id },
-        {
-          $set: {
-            assignedAgent: null,
-            lastUpdated: "Delivery agent account deleted.",
-          },
-          $push: {
-            tracking: {
-              status: "Account deleted",
-              message: "Delivery agent account deleted.",
-              timestamp: now,
-            },
-          },
-        },
-      ).catch(() => null);
     }
 
     await softDeleteUser(freshUser);

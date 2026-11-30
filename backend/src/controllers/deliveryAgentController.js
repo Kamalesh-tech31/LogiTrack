@@ -27,20 +27,6 @@ const getAllDeliveryAgents = async (req, res, next) => {
   }
 };
 
-const getDeliveryAgentById = async (req, res, next) => {
-  try {
-    const agent = await DeliveryAgent.findById(req.params.id).lean();
-    if (!agent) {
-      return res
-        .status(404)
-        .json({ success: false, message: "Agent not found" });
-    }
-    res.json({ success: true, data: agent });
-  } catch (error) {
-    next(error);
-  }
-};
-
 const createDeliveryAgent = async (req, res, next) => {
   try {
     if (!isBusinessOwner(req.user)) {
@@ -82,46 +68,7 @@ const createDeliveryAgent = async (req, res, next) => {
   }
 };
 
-const updateDeliveryAgent = async (req, res, next) => {
-  try {
-    const agent = await DeliveryAgent.findByIdAndUpdate(
-      req.params.id,
-      req.body,
-      {
-        new: true,
-      },
-    );
-
-    if (!agent) {
-      return res
-        .status(404)
-        .json({ success: false, message: "Agent not found" });
-    }
-
-    res.json({ success: true, data: agent });
-  } catch (error) {
-    next(error);
-  }
-};
-
-const deleteDeliveryAgent = async (req, res, next) => {
-  try {
-    const agent = await DeliveryAgent.findByIdAndDelete(req.params.id);
-    if (!agent) {
-      return res
-        .status(404)
-        .json({ success: false, message: "Agent not found" });
-    }
-    res.json({ success: true, data: agent });
-  } catch (error) {
-    next(error);
-  }
-};
-
 module.exports = {
   getAllDeliveryAgents,
-  getDeliveryAgentById,
   createDeliveryAgent,
-  updateDeliveryAgent,
-  deleteDeliveryAgent,
 };

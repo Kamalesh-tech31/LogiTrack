@@ -1,7 +1,3 @@
-const VALID_STATUSES = ['Pending', 'Out for Delivery', 'Delivered', 'Failed Attempt', 'Returned'];
-
-const PRIORITY_LEVELS = ['Low', 'Medium', 'High', 'Urgent'];
-
 const ERROR_MESSAGES = {
   INVALID_STATUS: 'Please provide a valid delivery status.',
   MISSING_DELIVERY_ID: 'Delivery ID is required.',
@@ -12,7 +8,5 @@ const ERROR_MESSAGES = {
 };
 
 module.exports = {
-  VALID_STATUSES,
-  PRIORITY_LEVELS,
   ERROR_MESSAGES,
 };

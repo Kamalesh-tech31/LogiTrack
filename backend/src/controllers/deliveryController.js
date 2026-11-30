@@ -1410,30 +1410,6 @@ const updateDeliveryStatus = async (req, res, next) => {
   }
 };
 
-const getActiveDeliveries = async (req, res, next) => {
-  try {
-    const user = req.user;
-    if (!user || !isDeliveryAgent(user)) {
-      return res.status(403).json({ success: false, message: "Access denied" });
-    }
-    const agentId = user && (user._id || user.id);
-    const filter = {
-      status: { $in: ["assigned", "shipped", "out-for-delivery"] },
-    };
-    if (user && isDeliveryAgent(user) && agentId) {
-      filter.assignedAgent = agentId;
-    }
-    const active = await Order.find(filter)
-      .populate("items.product")
-      .populate("customerId", "fullName email phone phoneNumber")
-      .populate("assignedAgent", "fullName email role");
-    const mapped = active.map((o) => mapOrderToRecord(o, user));
-    res.json({ success: true, count: mapped.length, data: mapped });
-  } catch (err) {
-    next(err);
-  }
-};
-
 const getHistoryDeliveries = async (req, res, next) => {
   try {
     const user = req.user;
@@ -1599,54 +1575,6 @@ const getEarnings = async (req, res, next) => {
   }
 };
 
-const createDelivery = async (req, res, next) => {
-  res.status(400).json({
-    success: false,
-    message:
-      "Creating separate Delivery documents is deprecated. Use /api/orders to create orders and /api/deliveries/orders/:orderId/assign to assign agents.",
-  });
-};
-
-const updateDelivery = async (req, res, next) => {
-  res.status(400).json({
-    success: false,
-    message: "Use order endpoints to update deliveries/status.",
-  });
-};
-
-const deleteDelivery = async (req, res, next) => {
-  res.status(400).json({
-    success: false,
-    message: "Deleting delivery documents is not supported.",
-  });
-};
-
-const getDeliveries = async (req, res, next) => {
-  try {
-    const user = req.user;
-    const { orderId, agentId } = req.query;
-    const filter = {};
-    const terminalStatuses = [
-      "completed",
-      "delivered",
-      "failed",
-      "returned",
-      "cancelled",
-    ];
-    filter.status = { $nin: terminalStatuses };
-    if (orderId) filter._id = orderId;
-    if (agentId) filter.assignedAgent = agentId;
-    const orders = await Order.find(filter)
-      .populate("items.product")
-      .populate("customerId", "fullName email phone phoneNumber")
-      .populate("assignedAgent", "fullName");
-    const mapped = orders.map((o) => mapOrderToRecord(o, user));
-    res.json({ success: true, count: mapped.length, data: mapped });
-  } catch (err) {
-    next(err);
-  }
-};
-
 const generateDeliveryOtp = async (req, res, next) => {
   try {
     const { orderId } = req.params;
@@ -1706,20 +1634,13 @@ module.exports = {
   reachedCustomer,
   updateAgentTelemetry,
   assignOrder,
-  assignDelivery: assignOrder,
   acceptOrder,
   updateDeliveryStatus,
-  getActiveDeliveries,
   getHistoryDeliveries,
   getDashboard,
   getEarnings,
-  createDelivery,
-  updateDelivery,
-  deleteDelivery,
-  getDeliveries,
   generateDeliveryOtp,
   verifyCustomerOtp,
-  mapOrderToRecord,
   getNearbyOrders,
   bulkClaimOrders,
 };
