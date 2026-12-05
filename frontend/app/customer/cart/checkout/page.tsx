@@ -22,7 +22,6 @@ import {
 import { OrderCompletionPill } from "@/components/customer/order-completion-pill";
 import { OrderSuccessModal } from "@/components/customer/order-success-modal";
 import { loadCart, removeFromCart, clearCart, CartItem } from "@/lib/cart";
-import { saveAddressItem } from "@/lib/addressStorage";
 import { API_BASE_URL, fetchCurrentUser } from "@/lib/api";
 
 export default function CartCheckoutPage() {

@@ -36,7 +36,7 @@ export function loadCart(): CartItem[] {
   }
 }
 
-export function saveCart(cart: CartItem[]) {
+function saveCart(cart: CartItem[]) {
   if (typeof window === "undefined") {
     return;
   }

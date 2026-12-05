@@ -36,20 +36,6 @@ export interface EarningsResponse {
   };
 }
 
-export interface LocationUpdatePayload {
-  deliveryId: string;
-  latitude: number;
-  longitude: number;
-  source: "manual" | "browser";
-  displayName: string;
-  formattedAddress: string;
-  city: string;
-  state: string;
-  country: string;
-  postalCode: string;
-  timestamp: string;
-}
-
 export interface AppNotification {
   _id: string;
   title: string;
@@ -167,35 +153,10 @@ export async function fetchCustomerOrders(): Promise<any[]> {
   return apiRequest<any[]>("/api/customer/orders");
 }
 
-export async function fetchCustomerProducts(): Promise<any[]> {
-  return apiRequest<any[]>("/api/customer/products");
-}
-
-export async function createCustomerOrder(orderData: unknown): Promise<any> {
-  return apiRequest<any>("/api/customer/orders", {
-    method: "POST",
-    body: JSON.stringify(orderData),
-  });
-}
-
 export async function cancelOrder(orderId: string): Promise<any> {
   return apiRequest<any>(`/api/orders/${orderId}`, {
     method: "DELETE",
   });
-}
-
-export async function geocodeAddressApi(address: string): Promise<any> {
-  return apiRequest<any>("/api/orders/geocode", {
-    method: "POST",
-    body: JSON.stringify({ address }),
-  });
-}
-
-export async function getAddressSuggestionsApi(query: string): Promise<any[]> {
-  const res = await apiRequest<any>(
-    `/api/orders/address-suggestions?query=${encodeURIComponent(query)}`,
-  );
-  return Array.isArray(res) ? res : res?.data || [];
 }
 
 export async function requestRegistrationOtp(email: string): Promise<{
@@ -281,10 +242,6 @@ export async function deleteCurrentAccount(payload: {
   });
 }
 
-export async function fetchTrackingByOrderId(orderId: string): Promise<any> {
-  return apiRequest<any>(`/api/tracking/order/${orderId}`);
-}
-
 export async function fetchDeliveryByOrderId(orderId: string): Promise<any> {
   return apiRequest<any>(`/api/delivery/order/${orderId}`);
 }
@@ -308,10 +265,6 @@ export interface OwnerAnalyticsData {
 
 export async function fetchAnalytics(): Promise<OwnerAnalyticsData> {
   return apiRequest<OwnerAnalyticsData>("/api/analytics");
-}
-
-export async function fetchDashboardStats(): Promise<any> {
-  return apiRequest<any>("/api/stats");
 }
 
 /* =========================
@@ -628,48 +581,6 @@ export async function updateDeliveryStatus(
     method: "PATCH",
     body: JSON.stringify({ status, otp, completionPhoto }),
   });
-}
-
-export async function createDelivery(
-  payload: Partial<DeliveryRecord>,
-): Promise<DeliveryRecord> {
-  return apiRequest<DeliveryRecord>("/api/deliveries", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-}
-
-export async function updateDelivery(
-  id: string,
-  payload: Partial<DeliveryRecord>,
-): Promise<DeliveryRecord> {
-  return apiRequest<DeliveryRecord>(`/api/deliveries/${id}`, {
-    method: "PUT",
-    body: JSON.stringify(payload),
-  });
-}
-
-export async function deleteDelivery(id: string): Promise<{ success: true }> {
-  return apiRequest<{ success: true }>(`/api/deliveries/${id}`, {
-    method: "DELETE",
-  });
-}
-
-export async function saveLocationUpdate(
-  payload: LocationUpdatePayload,
-): Promise<{ success: true }> {
-  return apiRequest<{ success: true }>("/api/location-updates", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-}
-
-export async function fetchLatestLocationUpdate(
-  deliveryId: string,
-): Promise<any> {
-  return apiRequest<any>(
-    `/api/location-updates/latest?deliveryId=${encodeURIComponent(deliveryId)}`,
-  );
 }
 
 export async function fetchCurrentUser(): Promise<any> {

@@ -10,7 +10,7 @@ export const PASSWORD_REQUIREMENTS = [
   },
 ] as const;
 
-export function getPasswordValidationErrors(password: string): string[] {
+function getPasswordValidationErrors(password: string): string[] {
   return PASSWORD_REQUIREMENTS.filter((rule) => !rule.test(password)).map(
     (rule) => rule.label,
   );
