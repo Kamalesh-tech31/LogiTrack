@@ -329,7 +329,7 @@ const updateDocumentStatus = async (req, res) => {
         const user = await User.findByIdAndUpdate(
             id,
             updateObject,
-            { new: true }
+            { returnDocument: "after" }
         ).select("-password");
 
         if (!user) {

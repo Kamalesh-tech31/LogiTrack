@@ -412,7 +412,7 @@ const claimOrder = async (req, res, next) => {
           },
         },
       },
-      { new: true }
+      { returnDocument: "after" }
     );
 
     if (!updatedOrder) {
@@ -878,7 +878,7 @@ const acceptOrder = async (req, res, next) => {
           shippedAt: new Date(),
         },
       },
-      { new: true }
+      { returnDocument: "after" }
     );
 
     if (!updatedOrder) {

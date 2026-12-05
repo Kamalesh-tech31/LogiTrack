@@ -110,7 +110,7 @@ async function upsertOtpDocument(email) {
         registrationTokenHash: null,
       },
     },
-    { new: true, upsert: true, runValidators: true },
+    { returnDocument: "after", upsert: true, runValidators: true },
   );
 
   console.log("Sending OTP to:", normalizedEmail);

@@ -110,7 +110,7 @@ async function markNotificationRead(req, res, next) {
         type: { $in: Array.from(allowedTypes) },
       },
       { $set: { isRead: true, readAt: new Date() } },
-      { new: true },
+      { returnDocument: "after" },
     );
 
     if (!notification) {

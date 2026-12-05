@@ -59,7 +59,7 @@ exports.createOrder = async (req, res, next) => {
       const updatedProduct = await Product.findOneAndUpdate(
         { _id: productId, stock: { $gte: quantity }, isActive: true },
         { $inc: { stock: -quantity } },
-        { new: true },
+        { returnDocument: "after" },
       );
 
       if (!updatedProduct) {
@@ -373,7 +373,7 @@ exports.deleteOrder = async (req, res, next) => {
           cancellationReason,
         },
       },
-      { new: true }
+      { returnDocument: "after" }
     );
 
     if (cancelledOrder) {

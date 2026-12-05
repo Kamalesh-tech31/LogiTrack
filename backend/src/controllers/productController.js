@@ -382,7 +382,7 @@ exports.updateProduct = async (req, res, next) => {
     const product = await Product.findOneAndUpdate(
       { _id: req.params.id, ownerId: req.user.id },
       updates,
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     );
     if (!product)
       return res

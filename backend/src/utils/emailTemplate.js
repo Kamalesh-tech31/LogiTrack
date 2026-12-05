@@ -465,7 +465,6 @@ function buildPasswordResetEmail(user, resetUrl, expiryMinutes = 30) {
 }
 
 module.exports = {
-  renderBaseEmailTemplate,
   buildRegistrationOtpEmail,
   buildDeliveryOtpEmail,
   buildAccountApprovedEmail,

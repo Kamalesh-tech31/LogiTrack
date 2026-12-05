@@ -137,11 +137,7 @@ function validateUploadedFiles(fieldAllowedTypes) {
 }
 
 module.exports = {
-  MIN_MAGIC_BYTES_LENGTH,
-  DOCUMENT_ALLOWED_TYPES,
-  PRODUCT_IMAGE_ALLOWED_TYPES,
   DOCUMENT_FIELD_ALLOWED_TYPES,
   PRODUCT_IMAGE_FIELD_ALLOWED_TYPES,
-  detectFileType,
   validateUploadedFiles,
 };
