@@ -24,10 +24,10 @@ interface Props {
   address: string;
   eta: string;
   status: string;
-  priority: string;
+  priority?: string | null;
   contact?: string;
-  location?: string;
-  lastUpdated?: string;
+  location?: string | null;
+  lastUpdated?: string | null;
   customerVerified?: boolean;
   hasActiveOtp?: boolean;
   isClaimable?: boolean;
@@ -42,6 +42,7 @@ interface Props {
   onReachedCustomer?: (id: string) => Promise<void>;
   onRequestOtp?: (id: string) => Promise<void>;
   onVerifyOtp?: (id: string, otp: string) => Promise<void>;
+  onAccept?: (id: string) => Promise<void>;
   onStatusUpdate?: (id: string, status: string, otp?: string) => Promise<void>;
 }
 

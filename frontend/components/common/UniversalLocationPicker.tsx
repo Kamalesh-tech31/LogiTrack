@@ -33,6 +33,7 @@ export interface LocationData {
   longitude?: number;
   label?: string;
   businessName?: string;
+  savedId?: string;
 }
 
 interface UniversalLocationPickerProps {

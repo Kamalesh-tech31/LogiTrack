@@ -1,5 +1,13 @@
 import type { DeliveryRecord } from "@/components/delivery/deliveryData";
-export type DeliveryItem = DeliveryRecord;
+export type DeliveryItem = Omit<Partial<DeliveryRecord>, "status"> & {
+  _id?: string;
+  status?: string;
+  order?: {
+    _id?: string;
+    orderId?: string;
+    customerName?: string;
+  };
+};
 
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -32,6 +40,8 @@ export interface EarningsResponse {
     perOrderPremium?: number;
     premiumThreshold?: number;
     bonusThreshold?: number;
+    bonusStep?: number;
+    bonusPerStep?: number;
     bonusAmount?: number;
   };
 }
@@ -593,6 +603,21 @@ export async function updateCurrentUser(payload: {
   businessName?: string;
   gstNumber?: string;
   businessAddress?: string;
+  defaultAddress?: {
+    label?: string;
+    fullAddress?: string;
+    street?: string;
+    doorNo?: string;
+    area?: string;
+    city?: string;
+    state?: string;
+    postalCode?: string;
+    country?: string;
+    latitude?: number;
+    longitude?: number;
+    businessName?: string;
+    savedId?: string;
+  } | null;
 }): Promise<any> {
   return apiRequest<any>("/api/auth/me", {
     method: "PUT",

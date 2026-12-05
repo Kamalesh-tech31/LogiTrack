@@ -269,7 +269,7 @@ export default function AnalyticsPage() {
                       <XAxis dataKey="label" stroke="#A1A1AA" fontSize={11} tickLine={false} />
                       <YAxis stroke="#A1A1AA" fontSize={11} tickLine={false} />
                       <Tooltip
-                        formatter={(value: number) => [`₹${value.toLocaleString()}`, "Revenue"]}
+                        formatter={(value) => [`₹${Number(value ?? 0).toLocaleString()}`, "Revenue"]}
                         contentStyle={{
                           backgroundColor: "#111214",
                           border: "1px solid #2A2B30",
@@ -309,7 +309,7 @@ export default function AnalyticsPage() {
                       <XAxis dataKey="label" stroke="#A1A1AA" fontSize={11} tickLine={false} />
                       <YAxis stroke="#A1A1AA" fontSize={11} tickLine={false} />
                       <Tooltip
-                        formatter={(value: number) => [value.toLocaleString(), "Delivered Orders"]}
+                        formatter={(value) => [Number(value ?? 0).toLocaleString(), "Delivered Orders"]}
                         contentStyle={{
                           backgroundColor: "#111214",
                           border: "1px solid #2A2B30",

@@ -200,11 +200,11 @@ export function CustomerHeader() {
               </div>
             )}
 
-            {selectedNotification.metadata?.productName && (
+            {Boolean(selectedNotification.metadata?.productName) && (
               <div className="mb-4 p-3 bg-[#111214] border border-[#2A2B30] rounded-xl">
                 <p className="text-[10px] uppercase tracking-wider text-[#A1A1AA] font-semibold mb-1">Product</p>
                 <p className="text-xs text-white">
-                  {selectedNotification.metadata.productName}
+                  {String(selectedNotification.metadata?.productName)}
                 </p>
               </div>
             )}
