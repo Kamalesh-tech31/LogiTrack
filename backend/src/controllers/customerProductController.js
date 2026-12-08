@@ -1,3 +1,4 @@
+const mongoose = require("mongoose");
 const Product = require("../models/product");
 
 exports.getAllProducts = async (req, res) => {
@@ -17,7 +18,11 @@ exports.getAllProducts = async (req, res) => {
 
 exports.getProductById = async (req, res) => {
   try {
-    const product = await Product.findById(req.params.id);
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(404).json({ message: "Product not found" });
+    }
+    const product = await Product.findOne({ _id: id, isActive: true });
     if (!product) {
       return res.status(404).json({ message: "Product not found" });
     }

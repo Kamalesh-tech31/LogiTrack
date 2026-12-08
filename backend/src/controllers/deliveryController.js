@@ -1150,6 +1150,8 @@ const getNearbyOrders = async (req, res, next) => {
   }
 };
 
+const bulkClaimLocks = new Map();
+
 // POST /api/deliveries/bulk-claim
 const bulkClaimOrders = async (req, res, next) => {
   try {
@@ -1180,9 +1182,14 @@ const bulkClaimOrders = async (req, res, next) => {
       });
     }
 
-    const cleanIds = orderIds.map((id) =>
-      String(id).replace(/^deliv_/, "").trim(),
-    );
+    const cleanIds = [
+      ...new Set(
+        orderIds
+          .filter((id) => id != null)
+          .map((id) => String(id).replace(/^deliv_/, "").trim())
+          .filter(Boolean),
+      ),
+    ];
     const orders = await Order.find({
       $or: [
         {
@@ -1216,84 +1223,221 @@ const bulkClaimOrders = async (req, res, next) => {
           message: `Order #${o.orderId || o._id} is already assigned to another agent`,
         });
       }
+      if (o.status !== "pending") {
+        return res.status(400).json({
+          message: `Order #${o.orderId || o._id} cannot be claimed in '${o.status}' status`,
+        });
+      }
+      if (o.deliveryStage !== "UNCLAIMED" || o.assignedAgent) {
+        return res.status(409).json({
+          message: `Order #${o.orderId || o._id} has already been claimed or is no longer available`,
+        });
+      }
     }
 
-    const batchId = `BD-${Date.now().toString().slice(-6)}`;
-    const agentStart = { lat: Number(latitude), lng: Number(longitude) };
-
-    const stops = orders
-      .filter(
-        (o) =>
-          o.deliveryAddress &&
-          !isNaN(Number(o.deliveryAddress.latitude)),
-      )
-      .map((o) => ({
-        id: o._id.toString(),
-        lat: Number(o.deliveryAddress.latitude),
-        lng: Number(o.deliveryAddress.longitude),
-      }));
-
-    const warehouseLoc =
-      orders[0]?.pickupAddress?.latitude &&
-      orders[0]?.pickupAddress?.longitude
-        ? {
-            lat: Number(orders[0].pickupAddress.latitude),
-            lng: Number(orders[0].pickupAddress.longitude),
-          }
-        : agentStart;
-
-    let sequence = stops.map((s) => s.id);
-    if (stops.length > 1) {
-      sequence = await computeRouteSequenceRoad(warehouseLoc, stops);
-    }
-
-    const now = new Date();
-    for (let i = 0; i < orders.length; i++) {
-      const ord = orders[i];
-      const seqIndex = sequence.indexOf(ord._id.toString());
-      const seqOrder = seqIndex !== -1 ? seqIndex + 1 : i + 1;
-
-      ord.assignedAgent = userId;
-      ord.claimedBy = userId;
-      ord.claimedAt = now;
-      ord.batchId = batchId;
-      ord.sequenceOrder = seqOrder;
-      ord.status = "assigned";
-      ord.deliveryStage = "TO_WAREHOUSE";
-      ord.agentLocation = {
-        latitude: Number(latitude),
-        longitude: Number(longitude),
-        accuracy: Number(accuracy) || null,
-        updatedAt: now,
-      };
-      await ord.save();
-
-      await LocationUpdate.create({
-        deliveryId: ord._id.toString(),
-        latitude: Number(latitude),
-        longitude: Number(longitude),
-        source: "agent-bulk-claim-gps",
-        displayName: "Agent Bulk Start Location",
-        formattedAddress: `Agent GPS: ${Number(latitude).toFixed(4)}, ${Number(longitude).toFixed(4)}`,
-        timestamp: now.toLocaleString(),
-      });
-    }
-
-    await User.findByIdAndUpdate(userId, { agentStatus: "on-delivery" });
-
-    const updatedOrders = await Order.find({ batchId })
-      .populate("customerId", "fullName email phone phoneNumber")
-      .populate("assignedAgent", "fullName email role")
-      .populate("items.product", "name")
-      .sort({ sequenceOrder: 1 });
-
-    res.json({
-      success: true,
-      batchId,
-      count: updatedOrders.length,
-      data: updatedOrders.map((o) => mapOrderToRecord(o, user)),
-      message: `Bulk delivery created successfully with ${updatedOrders.length} orders!`,
+    const lockKey = String(userId);
+    const prevLock = bulkClaimLocks.get(lockKey) || Promise.resolve();
+    let releaseLock;
+    const currentLock = new Promise((resolve) => {
+      releaseLock = resolve;
     });
+    bulkClaimLocks.set(lockKey, currentLock);
+
+    try {
+      await prevLock;
+
+      const activeCount = await Order.countDocuments({
+        assignedAgent: userId,
+        status: { $in: ["assigned", "shipped", "out-for-delivery"] },
+      });
+      if (activeCount >= BATCH_CAP) {
+        return res.status(403).json({
+          message: `Batch cap of ${BATCH_CAP} reached. Complete your current active deliveries first.`,
+        });
+      }
+      if (activeCount + orders.length > BATCH_CAP) {
+        const remaining = BATCH_CAP - activeCount;
+        return res.status(403).json({
+          message: `Cannot claim ${orders.length} orders. You have ${activeCount} active deliveries and can claim at most ${remaining} more (batch cap of ${BATCH_CAP}).`,
+        });
+      }
+
+      const batchId = `BD-${Date.now().toString().slice(-6)}`;
+      const agentStart = { lat: Number(latitude), lng: Number(longitude) };
+
+      const stops = orders
+        .filter(
+          (o) =>
+            o.deliveryAddress &&
+            o.deliveryAddress.latitude != null &&
+            o.deliveryAddress.longitude != null &&
+            !isNaN(Number(o.deliveryAddress.latitude)) &&
+            !isNaN(Number(o.deliveryAddress.longitude)),
+        )
+        .map((o) => ({
+          id: o._id.toString(),
+          lat: Number(o.deliveryAddress.latitude),
+          lng: Number(o.deliveryAddress.longitude),
+        }));
+
+      const warehouseLoc =
+        orders[0]?.pickupAddress?.latitude &&
+        orders[0]?.pickupAddress?.longitude
+          ? {
+              lat: Number(orders[0].pickupAddress.latitude),
+              lng: Number(orders[0].pickupAddress.longitude),
+            }
+          : agentStart;
+
+      let sequence = stops.map((s) => s.id);
+      if (stops.length > 1) {
+        sequence = await computeRouteSequenceRoad(warehouseLoc, stops);
+      }
+
+      const orderById = new Map(orders.map((o) => [o._id.toString(), o]));
+      const sequencedIdSet = new Set();
+      const sequencedOrders = [];
+      for (const seqId of sequence) {
+        const matchedOrder = orderById.get(seqId);
+        if (matchedOrder && !sequencedIdSet.has(seqId)) {
+          sequencedOrders.push(matchedOrder);
+          sequencedIdSet.add(seqId);
+        }
+      }
+      for (const o of orders) {
+        const oid = o._id.toString();
+        if (!sequencedIdSet.has(oid)) {
+          sequencedOrders.push(o);
+          sequencedIdSet.add(oid);
+        }
+      }
+
+      const now = new Date();
+      const wonOrders = [];
+      let capExceeded = false;
+      for (let i = 0; i < sequencedOrders.length; i++) {
+        const ord = sequencedOrders[i];
+        const sequenceOrder = i + 1;
+
+        const wonOrder = await Order.findOneAndUpdate(
+          {
+            _id: ord._id,
+            assignedAgent: null,
+            status: "pending",
+            deliveryStage: "UNCLAIMED",
+          },
+          {
+            $set: {
+              assignedAgent: userId,
+              claimedBy: userId,
+              claimedAt: now,
+              batchId,
+              sequenceOrder,
+              status: "assigned",
+              deliveryStage: "TO_WAREHOUSE",
+              agentLocation: {
+                latitude: Number(latitude),
+                longitude: Number(longitude),
+                accuracy: Number(accuracy) || null,
+                updatedAt: now,
+              },
+            },
+          },
+          { returnDocument: "after" },
+        );
+
+        if (wonOrder) {
+          const currentActiveCount = await Order.countDocuments({
+            assignedAgent: userId,
+            status: { $in: ["assigned", "shipped", "out-for-delivery"] },
+          });
+          if (currentActiveCount > BATCH_CAP) {
+            await Order.findOneAndUpdate(
+              {
+                _id: wonOrder._id,
+                assignedAgent: userId,
+                status: "assigned",
+              },
+              {
+                $set: {
+                  assignedAgent: null,
+                  claimedBy: null,
+                  claimedAt: null,
+                  batchId: null,
+                  sequenceOrder: null,
+                  status: "pending",
+                  deliveryStage: "UNCLAIMED",
+                },
+              },
+            );
+            capExceeded = true;
+            break;
+          }
+
+          wonOrders.push({ id: wonOrder._id, sequenceOrder });
+          await LocationUpdate.create({
+            deliveryId: wonOrder._id.toString(),
+            latitude: Number(latitude),
+            longitude: Number(longitude),
+            source: "agent-bulk-claim-gps",
+            displayName: "Agent Bulk Start Location",
+            formattedAddress: `Agent GPS: ${Number(latitude).toFixed(4)}, ${Number(longitude).toFixed(4)}`,
+            timestamp: now.toLocaleString(),
+          });
+        }
+      }
+
+      if (wonOrders.length === 0) {
+        if (capExceeded) {
+          return res.status(403).json({
+            message: `Batch cap of ${BATCH_CAP} reached. Complete your current active deliveries first.`,
+          });
+        }
+        return res.status(409).json({
+          success: false,
+          message:
+            "Selected orders are no longer available or were claimed by another agent.",
+        });
+      }
+
+      if (wonOrders.some((wonItem, idx) => wonItem.sequenceOrder !== idx + 1)) {
+        for (let idx = 0; idx < wonOrders.length; idx++) {
+          const wonItem = wonOrders[idx];
+          if (wonItem.sequenceOrder !== idx + 1) {
+            await Order.updateOne(
+              { _id: wonItem.id, assignedAgent: userId },
+              { $set: { sequenceOrder: idx + 1 } },
+            );
+          }
+        }
+      }
+
+      const wonOrderIds = wonOrders.map((w) => w.id);
+
+      await User.findByIdAndUpdate(userId, { agentStatus: "on-delivery" });
+
+      const updatedOrders = await Order.find({
+        _id: { $in: wonOrderIds },
+        assignedAgent: userId,
+      })
+        .populate("customerId", "fullName email phone phoneNumber")
+        .populate("assignedAgent", "fullName email role")
+        .populate("items.product", "name")
+        .sort({ sequenceOrder: 1 });
+
+      res.json({
+        success: true,
+        batchId,
+        count: updatedOrders.length,
+        data: updatedOrders.map((o) => mapOrderToRecord(o, user)),
+        message: `Bulk delivery created successfully with ${updatedOrders.length} orders!`,
+      });
+    } finally {
+      releaseLock();
+      if (bulkClaimLocks.get(lockKey) === currentLock) {
+        bulkClaimLocks.delete(lockKey);
+      }
+    }
   } catch (err) {
     next(err);
   }

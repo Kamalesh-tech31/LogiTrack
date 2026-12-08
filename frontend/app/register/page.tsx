@@ -12,7 +12,9 @@ import {
   KeyRound,
   Lock,
   Clock,
+  AlertTriangle,
 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 
@@ -30,6 +32,7 @@ import {
   requestRegistrationOtp,
   verifyRegistrationOtp,
 } from "@/lib/api";
+import { normalizeGstin, validateGstinFormat } from "@/lib/gstin";
 import { isPasswordValid, PASSWORD_REQUIREMENTS } from "@/lib/passwordValidation";
 
 const OTP_LENGTH = 6;
@@ -100,6 +103,8 @@ export default function RegisterPage() {
 
   // Business Owner Warehouse/Shop Location state
   const [businessName, setBusinessName] = useState("");
+  const [gstNumber, setGstNumber] = useState("");
+  const [gstTouched, setGstTouched] = useState(false);
   const [warehouseAddress, setWarehouseAddress] = useState<LocationData>({
     doorNo: "",
     street: "",
@@ -141,6 +146,9 @@ export default function RegisterPage() {
       })),
     [password],
   );
+
+  const gstValidation = useMemo(() => validateGstinFormat(gstNumber), [gstNumber]);
+  const showGstValidation = gstTouched || gstNumber.length > 0;
 
   const canRequestOtp = isGmailAddress(email) && !isSendingOtp;
   const canVerifyOtp = otp.trim().length === OTP_LENGTH && !isVerifyingOtp;
@@ -369,6 +377,15 @@ export default function RegisterPage() {
       }
 
       if (selectedRole === "Business Owner") {
+        const formatResult = validateGstinFormat(gstNumber);
+        if (!formatResult.valid) {
+          const gstError = formatResult.error || "Please enter a valid 15-character GSTIN.";
+          setGstTouched(true);
+          setError(gstError);
+          toast.error(gstError);
+          setIsSubmitting(false);
+          return;
+        }
         if (!gstCertificate || !shopLicense) {
           setError("Please upload both GST Certificate and Shop License documents.");
           setIsSubmitting(false);
@@ -389,6 +406,7 @@ export default function RegisterPage() {
           return;
         }
         formData.append("businessName", businessName || fullName);
+        formData.append("gstNumber", formatResult.normalized);
         formData.append(
           "warehouseAddress",
           JSON.stringify({
@@ -469,7 +487,7 @@ export default function RegisterPage() {
         </div>
 
         {/* Step Progress Tracker */}
-        <div className="mb-8 rounded-2xl border border-[#2A2B30] bg-[#111214] p-4 text-xs sm:text-sm text-[#A1A1AA] flex items-center justify-between">
+        <div className="mb-4 rounded-2xl border border-[#2A2B30] bg-[#111214] p-4 text-xs sm:text-sm text-[#A1A1AA] flex items-center justify-between">
           <div className="flex items-center gap-2">
             {step === "otp" && <ShieldCheck size={16} className="text-[#F97316]" />}
             <span>
@@ -481,6 +499,17 @@ export default function RegisterPage() {
           <span className="text-xs font-mono text-[#F97316] font-semibold bg-[#F97316]/10 border border-[#F97316]/20 px-2.5 py-0.5 rounded-full">
             {step === "email" ? "STEP 1" : step === "otp" ? "STEP 2" : "STEP 3"}
           </span>
+        </div>
+
+        {/* Student / Academic Project Disclaimer Notice */}
+        <div
+          role="note"
+          className="mb-8 flex items-start gap-2.5 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs leading-relaxed text-amber-200"
+        >
+          <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-400" aria-hidden="true" />
+          <p>
+            LogiTrack is a student project built for learning and demonstration. Do not upload real government ID documents or real payment details.
+          </p>
         </div>
 
         {error ? (
@@ -740,6 +769,9 @@ export default function RegisterPage() {
 
             {selectedRole === "Delivery Agent" && (
               <div className="space-y-4">
+                <p className="text-xs text-amber-200/90">
+                  Demo notice: Use sample or placeholder files only — do not upload real government ID documents.
+                </p>
                 <div>
                   <label className="mb-2 block text-sm text-[#A1A1AA]">
                     Aadhaar Card (Image or PDF)
@@ -784,6 +816,60 @@ export default function RegisterPage() {
                   />
                 </div>
 
+                <div>
+                  <label htmlFor="gstNumber" className="mb-2 block text-sm text-[#A1A1AA]">
+                    GSTIN (15-Character Tax ID) *
+                  </label>
+                  <input
+                    id="gstNumber"
+                    name="gstNumber"
+                    type="text"
+                    maxLength={15}
+                    placeholder="27AAACT2727Q1ZW"
+                    value={gstNumber}
+                    onChange={(event) => setGstNumber(normalizeGstin(event.target.value).slice(0, 15))}
+                    onPaste={(event) => {
+                      const pasted = event.clipboardData.getData("text");
+                      if (!pasted) return;
+                      event.preventDefault();
+                      const start = event.currentTarget.selectionStart ?? gstNumber.length;
+                      const end = event.currentTarget.selectionEnd ?? gstNumber.length;
+                      const combined = `${gstNumber.slice(0, start)}${pasted}${gstNumber.slice(end)}`;
+                      setGstNumber(normalizeGstin(combined).slice(0, 15));
+                    }}
+                    onBlur={() => setGstTouched(true)}
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    aria-invalid={showGstValidation && !gstValidation.valid}
+                    aria-describedby="gstNumber-help gstNumber-error"
+                    className={`w-full rounded-2xl border bg-[#111214] px-5 py-4 font-mono uppercase tracking-wider text-[#F4F4F5] outline-none transition ${
+                      showGstValidation && !gstValidation.valid
+                        ? "border-red-500/70 focus:border-red-500"
+                        : showGstValidation && gstValidation.valid
+                          ? "border-emerald-500/60 focus:border-emerald-500"
+                          : "border-[#2A2B30] focus:border-[#F97316]"
+                    }`}
+                    required
+                  />
+                  <p id="gstNumber-help" className="mt-2 text-xs text-[#A1A1AA]">
+                    15-character format:{" "}
+                    <span className="font-mono text-[#F4F4F5]">
+                      [StateCode][PAN][EntityCode]Z[CheckChar]
+                    </span>{" "}
+                    (e.g., <span className="font-mono">27AAACT2727Q1ZW</span>)
+                  </p>
+                  {showGstValidation && !gstValidation.valid && gstValidation.error ? (
+                    <p id="gstNumber-error" role="alert" className="mt-1.5 text-xs text-red-400">
+                      {gstValidation.error}
+                    </p>
+                  ) : null}
+                  {showGstValidation && gstValidation.valid ? (
+                    <p id="gstNumber-error" className="mt-1.5 text-xs text-emerald-400">
+                      Valid 15-character GSTIN format.
+                    </p>
+                  ) : null}
+                </div>
+
                 <UniversalLocationPicker
                   value={warehouseAddress}
                   onChange={setWarehouseAddress}
@@ -794,6 +880,9 @@ export default function RegisterPage() {
                 />
 
                 <div className="pt-2 border-t border-[#2A2B30]/80 space-y-4">
+                  <p className="text-xs text-amber-200/90">
+                    Demo notice: Use sample or placeholder files only — do not upload real government ID documents.
+                  </p>
                   <div>
                     <label className="mb-2 block text-sm text-[#A1A1AA]">
                       GST Certificate (Image or PDF) *
@@ -823,6 +912,24 @@ export default function RegisterPage() {
               </div>
             )}
 
+            <p className="text-center text-xs leading-relaxed text-[#A1A1AA]">
+              By registering, you agree to our{" "}
+              <Link
+                href="/terms"
+                className="text-[#F97316] hover:text-[#EA580C] underline underline-offset-2 font-medium transition"
+              >
+                Terms of Service
+              </Link>{" "}
+              and{" "}
+              <Link
+                href="/privacy"
+                className="text-[#F97316] hover:text-[#EA580C] underline underline-offset-2 font-medium transition"
+              >
+                Privacy Policy
+              </Link>
+              .
+            </p>
+
             <button
               type="submit"
               disabled={!canSubmitDetails || isSubmitting}
@@ -842,10 +949,21 @@ export default function RegisterPage() {
 
         <p className="mt-8 text-center text-sm text-[#A1A1AA]">
           Already have an account?{" "}
-          <a href="/login" className="text-[#F97316] transition hover:text-[#EA580C] font-medium">
+          <Link href="/login" className="text-[#F97316] transition hover:text-[#EA580C] font-medium">
             Login
-          </a>
+          </Link>
         </p>
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-3 text-xs text-[#A1A1AA]/80">
+          <Link href="/terms" className="hover:text-[#F4F4F5] underline underline-offset-2 transition">
+            Terms of Service
+          </Link>
+          <span aria-hidden="true" className="text-[#2A2B30]">
+            •
+          </span>
+          <Link href="/privacy" className="hover:text-[#F4F4F5] underline underline-offset-2 transition">
+            Privacy Policy
+          </Link>
+        </div>
       </div>
     </main>
   );

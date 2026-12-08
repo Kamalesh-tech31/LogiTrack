@@ -29,6 +29,7 @@ import {
   verifyCustomerDeliveryOtp,
   updateDeliveryStatus,
 } from "@/lib/api";
+import { formatOrderCode } from "@/lib/orderCode";
 
 export default function TrackingPage() {
   const [activeRoute, setActiveRoute] = useState<DeliveryRecord | null>(null);
@@ -360,10 +361,10 @@ export default function TrackingPage() {
   }, [activeRoute, activeRoutes, stage]);
 
   return (
-    <div className="space-y-8 max-w-7xl mx-auto">
+    <div className="space-y-8 max-w-7xl mx-auto min-w-0">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-        <div>
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 min-w-0">
+        <div className="min-w-0">
           <p className="text-[11px] uppercase tracking-[0.25em] text-[#A1A1AA] font-mono">
             Navigation & Routing
           </p>
@@ -375,7 +376,7 @@ export default function TrackingPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
           <button
             type="button"
             onClick={handleAcquireCurrentLocation}
@@ -405,53 +406,74 @@ export default function TrackingPage() {
           Loading active route telemetry...
         </div>
       ) : activeRoute ? (
-        <div className="grid gap-6 lg:grid-cols-3">
+        <div className="grid gap-6 lg:grid-cols-3 min-w-0">
           {/* Left: Active Delivery Details & Stage Controls */}
-          <div className="space-y-4 lg:col-span-1">
+          <div className="space-y-4 lg:col-span-1 min-w-0">
             {/* Active Order Card */}
-            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-6 space-y-4">
-              <div className="flex items-start justify-between">
-                <div>
+            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-6 space-y-4 min-w-0">
+              <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
+                <div className="min-w-0 flex-1">
                   <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#F97316]">
                     Active Assignment
                   </span>
-                  <h2 className="text-lg font-bold text-white font-display mt-0.5">
-                    Order #{activeRoute.orderId || activeRoute.id.slice(-6)}
+                  <h2
+                    title={activeRoute.orderId || activeRoute.id}
+                    className="text-lg font-bold text-white font-display mt-0.5 truncate"
+                  >
+                    Order {formatOrderCode(activeRoute.orderId, activeRoute.id)}
                   </h2>
-                  <p className="text-xs text-[#A1A1AA]">
+                  <p
+                    title={activeRoute.customer}
+                    className="text-xs text-[#A1A1AA] truncate"
+                  >
                     Customer: {activeRoute.customer}
                   </p>
                 </div>
 
-                <span className="px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold bg-[#F97316]/10 text-[#FDBA74] border border-[#F97316]/30">
+                <span className="shrink-0 px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold bg-[#F97316]/10 text-[#FDBA74] border border-[#F97316]/30">
                   {stage}
                 </span>
               </div>
 
               {/* Waypoint 1: Warehouse */}
-              <div className="p-3.5 rounded-2xl border border-sky-500/20 bg-sky-500/5 space-y-1 text-xs">
+              <div className="p-3.5 rounded-2xl border border-sky-500/20 bg-sky-500/5 space-y-1 text-xs min-w-0">
                 <div className="flex items-center gap-1.5 text-sky-400 font-bold">
-                  <Store size={14} />
+                  <Store size={14} className="shrink-0" />
                   <span>Pickup Origin</span>
                 </div>
-                <p className="text-white font-medium truncate">
+                <p
+                  title={activeRoute.pickupName || "Merchant Warehouse"}
+                  className="text-white font-medium truncate"
+                >
                   {activeRoute.pickupName || "Merchant Warehouse"}
                 </p>
-                <p className="text-[11px] text-[#A1A1AA] truncate">
+                <p
+                  title={
+                    activeRoute.pickupAddress?.fullAddress ||
+                    "Verified Business Location"
+                  }
+                  className="text-[11px] text-[#A1A1AA] truncate"
+                >
                   {activeRoute.pickupAddress?.fullAddress || "Verified Business Location"}
                 </p>
               </div>
 
               {/* Waypoint 2: Customer */}
-              <div className="p-3.5 rounded-2xl border border-emerald-500/20 bg-emerald-500/5 space-y-1 text-xs">
+              <div className="p-3.5 rounded-2xl border border-emerald-500/20 bg-emerald-500/5 space-y-1 text-xs min-w-0">
                 <div className="flex items-center gap-1.5 text-emerald-400 font-bold">
-                  <MapPin size={14} />
+                  <MapPin size={14} className="shrink-0" />
                   <span>Customer Destination</span>
                 </div>
-                <p className="text-white font-medium truncate">
+                <p
+                  title={activeRoute.customer}
+                  className="text-white font-medium truncate"
+                >
                   {activeRoute.customer}
                 </p>
-                <p className="text-[11px] text-[#A1A1AA] truncate">
+                <p
+                  title={activeRoute.address}
+                  className="text-[11px] text-[#A1A1AA] truncate"
+                >
                   {activeRoute.address}
                 </p>
               </div>
@@ -499,17 +521,17 @@ export default function TrackingPage() {
                 )}
 
                 {stage === "OTP_REQUESTED" && (
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between">
+                  <div className="space-y-2.5 min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 text-xs font-bold text-white">
-                        <KeyRound size={14} className="text-[#F97316]" />
+                        <KeyRound size={14} className="text-[#F97316] shrink-0" />
                         <span>Doorstep OTP Verification</span>
                       </div>
                       <button
                         type="button"
                         onClick={handleRequestOtp}
                         disabled={actionLoading || resendCooldown > 0}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#FDBA74] hover:text-[#F97316] transition cursor-pointer disabled:opacity-50"
+                        className="shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold text-[#FDBA74] hover:text-[#F97316] transition cursor-pointer disabled:opacity-50"
                       >
                         <Send size={10} />
                         <span>
@@ -535,12 +557,12 @@ export default function TrackingPage() {
                           onChange={(e) =>
                             setOtpInput(e.target.value.replace(/\D/g, ""))
                           }
-                          className="flex-1 px-3 py-2 bg-[#111214] border border-[#2A2B30] rounded-xl text-xs font-mono text-white placeholder-[#A1A1AA]/50 focus:border-[#F97316]/60 focus:outline-none transition tracking-widest text-center"
+                          className="min-w-0 flex-1 px-3 py-2 bg-[#111214] border border-[#2A2B30] rounded-xl text-xs font-mono text-white placeholder-[#A1A1AA]/50 focus:border-[#F97316]/60 focus:outline-none transition tracking-widest text-center"
                         />
                         <button
                           type="submit"
                           disabled={actionLoading || otpInput.length < 6}
-                          className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-xs font-bold text-white transition disabled:opacity-40 cursor-pointer shadow-[0_0_12px_rgba(16,185,129,0.3)]"
+                          className="shrink-0 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-xs font-bold text-white transition disabled:opacity-40 cursor-pointer shadow-[0_0_12px_rgba(16,185,129,0.3)]"
                         >
                           {actionLoading ? "Verifying..." : "Verify & Complete"}
                         </button>
@@ -553,7 +575,7 @@ export default function TrackingPage() {
 
             {/* Other Active Deliveries in Queue */}
             {activeRoutes.length > 1 && (
-              <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-4 space-y-2">
+              <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-4 space-y-2 min-w-0">
                 <p className="text-xs font-bold text-white font-mono uppercase tracking-wider">
                   Queued Stops ({activeRoutes.length - 1})
                 </p>
@@ -564,17 +586,23 @@ export default function TrackingPage() {
                     <div
                       key={r.id}
                       onClick={() => setActiveRoute(r)}
-                      className="p-3 rounded-2xl border border-[#2A2B30] bg-[#111214] hover:border-[#F97316]/40 cursor-pointer flex items-center justify-between text-xs"
+                      className="p-3 rounded-2xl border border-[#2A2B30] bg-[#111214] hover:border-[#F97316]/40 cursor-pointer flex items-center justify-between gap-3 text-xs min-w-0"
                     >
-                      <div>
-                        <p className="text-white font-bold">
+                      <div className="min-w-0 flex-1">
+                        <p
+                          title={`Stop #${r.sequenceOrder || 2}: ${r.customer}`}
+                          className="text-white font-bold truncate"
+                        >
                           Stop #{r.sequenceOrder || 2}: {r.customer}
                         </p>
-                        <p className="text-[#A1A1AA] truncate text-[11px]">
+                        <p
+                          title={r.address}
+                          className="text-[#A1A1AA] truncate text-[11px]"
+                        >
                           {r.address}
                         </p>
                       </div>
-                      <span className="text-[#FDBA74] font-mono text-[10px]">
+                      <span className="shrink-0 text-[#FDBA74] font-mono text-[10px]">
                         Switch
                       </span>
                     </div>
@@ -584,14 +612,14 @@ export default function TrackingPage() {
           </div>
 
           {/* Right: Interactive 2-Segment Live Map */}
-          <div className="space-y-4 lg:col-span-2">
-            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] overflow-hidden shadow-sm">
-              <div className="p-4 border-b border-[#2A2B30]/60 flex items-center justify-between">
-                <h3 className="text-sm font-bold text-white font-display flex items-center gap-2">
-                  <Navigation size={15} className="text-[#F97316]" />
-                  <span>Live Two-Segment Driver Navigation</span>
+          <div className="space-y-4 lg:col-span-2 min-w-0">
+            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] overflow-hidden shadow-sm min-w-0">
+              <div className="p-4 border-b border-[#2A2B30]/60 flex flex-wrap items-center justify-between gap-2 min-w-0">
+                <h3 className="text-sm font-bold text-white font-display flex items-center gap-2 min-w-0 truncate">
+                  <Navigation size={15} className="text-[#F97316] shrink-0" />
+                  <span className="truncate">Live Two-Segment Driver Navigation</span>
                 </h3>
-                <div className="flex items-center gap-2 text-xs font-mono text-[#FDBA74]">
+                <div className="shrink-0 flex items-center gap-2 text-xs font-mono text-[#FDBA74]">
                   <span>GPS: {currentCoords ? "Locked" : "Acquiring..."}</span>
                 </div>
               </div>

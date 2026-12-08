@@ -5,11 +5,14 @@ import toast from "react-hot-toast";
 import { X, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cancelOrder } from "@/lib/api";
+import { formatOrderCode } from "@/lib/orderCode";
 
 interface CancelOrderModalProps {
   isOpen: boolean;
   onClose: () => void;
   orderId: string;
+  displayOrderCode?: string;
+  displayCode?: string;
   onOrderCancelled?: (orderId: string) => void;
 }
 
@@ -17,8 +20,14 @@ export function CancelOrderModal({
   isOpen,
   onClose,
   orderId,
+  displayOrderCode,
+  displayCode,
   onOrderCancelled,
 }: CancelOrderModalProps) {
+  const formattedOrderCode = formatOrderCode(
+    displayOrderCode || displayCode,
+    orderId,
+  );
   const [animState, setAnimState] = useState<
     "idle" | "cancelling" | "cancelled"
   >("idle");
@@ -84,18 +93,21 @@ export function CancelOrderModal({
 
         {animState !== "cancelled" ? (
           <>
-            <div className="flex items-start gap-3.5">
+            <div className="flex items-start gap-3.5 min-w-0">
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-red-500/10 border border-red-500/30 text-red-400">
                 <AlertTriangle className="h-5 w-5" />
               </div>
-              <div className="space-y-1">
-                <h3 className="text-lg font-bold text-white font-display tracking-tight">
+              <div className="space-y-1 min-w-0 flex-1">
+                <h3 className="text-lg font-bold text-white font-display tracking-tight break-words">
                   Cancel Order?
                 </h3>
-                <p className="text-xs text-[#A1A1AA] leading-relaxed">
+                <p className="text-xs text-[#A1A1AA] leading-relaxed break-words">
                   Are you sure you want to cancel order{" "}
-                  <span className="font-mono text-white font-semibold">
-                    {orderId}
+                  <span
+                    className="font-mono text-white font-semibold"
+                    title={displayOrderCode || displayCode || orderId}
+                  >
+                    {formattedOrderCode}
                   </span>
                   ? Items will be returned to store inventory and this action
                   cannot be undone.
@@ -104,7 +116,7 @@ export function CancelOrderModal({
             </div>
 
             {animState === "idle" ? (
-              <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[#2A2B30]">
+              <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-[#2A2B30]">
                 <Button
                   type="button"
                   variant="outline"

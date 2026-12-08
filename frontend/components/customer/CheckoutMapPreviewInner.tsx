@@ -4,6 +4,7 @@ import React, { useEffect, useMemo } from "react";
 import { MapContainer, TileLayer, Marker, Popup, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { formatOrderCode } from "@/lib/orderCode";
 
 interface CheckoutMapPreviewInnerProps {
   latitude: number;
@@ -77,11 +78,18 @@ export default function CheckoutMapPreviewInner({
         <MapController lat={safeLat} lng={safeLng} zoom={zoom} />
         <Marker position={[safeLat, safeLng]} icon={destinationIcon}>
           <Popup className="custom-checkout-popup">
-            <div className="text-xs p-1">
-              <strong className="text-[#F97316] font-mono block">
-                {orderId ? `Order ${orderId}` : "Delivery Destination"}
+            <div className="text-xs p-1 max-w-[220px] min-w-0">
+              <strong
+                title={orderId || undefined}
+                className="text-[#F97316] font-mono block truncate"
+              >
+                {orderId ? `Order ${formatOrderCode(orderId)}` : "Delivery Destination"}
               </strong>
-              {address && <p className="text-gray-700 mt-1">{address}</p>}
+              {address && (
+                <p className="text-gray-700 mt-1 break-words line-clamp-3">
+                  {address}
+                </p>
+              )}
             </div>
           </Popup>
         </Marker>

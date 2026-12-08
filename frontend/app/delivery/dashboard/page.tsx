@@ -61,7 +61,7 @@ export default function DashboardPage() {
     activeRoutesSafe.filter((route) => route.status === "Pending").length ?? 0;
 
   return (
-    <div className="space-y-8 max-w-7xl mx-auto">
+    <div className="space-y-8 max-w-7xl mx-auto min-w-0">
       {isLoading ? (
         <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-12 text-center text-[#A1A1AA]">
           <div className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-[#111214] border border-[#2A2B30] text-[#F97316] mb-3 animate-pulse">
@@ -71,7 +71,7 @@ export default function DashboardPage() {
           <p className="text-xs text-[#A1A1AA] mt-1">Synchronizing active routes</p>
         </div>
       ) : error || !dashboard ? (
-        <div className="rounded-3xl border border-red-500/30 bg-red-500/10 p-6 text-red-300">
+        <div className="rounded-3xl border border-red-500/30 bg-red-500/10 p-6 text-red-300 min-w-0 break-words">
           {error || "Unable to load dashboard overview. Please check connection."}
         </div>
       ) : (
@@ -120,12 +120,12 @@ export default function DashboardPage() {
           </section>
 
           {/* Main Grid: Priority Routes & Route Health */}
-          <section className="grid gap-6 xl:grid-cols-[1.8fr_1fr]">
+          <section className="grid gap-6 xl:grid-cols-[1.8fr_1fr] min-w-0">
             {/* Priority Routes Panel */}
-            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-6 shadow-sm flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between gap-4 pb-4 border-b border-[#2A2B30]/60">
-                  <div>
+            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-6 shadow-sm flex flex-col justify-between min-w-0">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[#2A2B30]/60 min-w-0">
+                  <div className="min-w-0">
                     <h2 className="text-lg font-bold text-white font-display">
                       Assigned Deliveries
                     </h2>
@@ -136,7 +136,7 @@ export default function DashboardPage() {
 
                   <Link
                     href="/delivery/deliveries"
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#F97316] hover:text-[#EA580C] transition cursor-pointer"
+                    className="shrink-0 inline-flex items-center gap-1.5 text-xs font-semibold text-[#F97316] hover:text-[#EA580C] transition cursor-pointer"
                   >
                     <span>View all</span>
                     <ArrowRight size={13} />
@@ -144,19 +144,27 @@ export default function DashboardPage() {
                 </div>
 
                 {activeRoutesSafe.length > 0 ? (
-                  <div className="mt-5 space-y-4">
+                  <div className="mt-5 space-y-4 min-w-0">
                     {activeRoutesSafe.map((delivery) => (
                       <DeliveryCard
                         key={delivery.id}
                         id={delivery.id}
+                        orderId={delivery.orderId}
                         customer={delivery.customer}
                         address={delivery.address}
                         eta={delivery.eta}
                         status={delivery.status}
+                        deliveryStage={delivery.deliveryStage}
+                        pickupName={delivery.pickupName}
+                        pickupAddress={delivery.pickupAddress}
+                        sequenceOrder={delivery.sequenceOrder}
+                        batchId={delivery.batchId}
                         priority={delivery.priority}
                         contact={delivery.contact}
                         location={delivery.location}
                         lastUpdated={delivery.lastUpdated}
+                        agentLocation={delivery.agentLocation}
+                        isClaimed={delivery.isClaimed}
                       />
                     ))}
                   </div>
@@ -184,8 +192,8 @@ export default function DashboardPage() {
             </div>
 
             {/* Operational Snapshot / Route Health */}
-            <div className="space-y-6">
-              <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-6 shadow-sm">
+            <div className="space-y-6 min-w-0">
+              <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-6 shadow-sm min-w-0">
                 <div className="pb-4 border-b border-[#2A2B30]/60">
                   <h2 className="text-lg font-bold text-white font-display">
                     Route Health
@@ -196,34 +204,34 @@ export default function DashboardPage() {
                 </div>
 
                 <div className="mt-5 space-y-3.5">
-                  <div className="rounded-2xl border border-[#2A2B30] bg-[#111214] p-4 flex items-center justify-between">
-                    <div>
+                  <div className="rounded-2xl border border-[#2A2B30] bg-[#111214] p-4 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
                       <p className="text-xs font-medium text-[#A1A1AA]">Active Deliveries</p>
                       <p className="text-2xl font-bold text-white font-display mt-1">
                         {dashboard.activeDeliveries}
                       </p>
                     </div>
-                    <span className="flex h-2.5 w-2.5 rounded-full bg-[#F97316] animate-pulse" />
+                    <span className="shrink-0 flex h-2.5 w-2.5 rounded-full bg-[#F97316] animate-pulse" />
                   </div>
 
-                  <div className="rounded-2xl border border-[#2A2B30] bg-[#111214] p-4 flex items-center justify-between">
-                    <div>
+                  <div className="rounded-2xl border border-[#2A2B30] bg-[#111214] p-4 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
                       <p className="text-xs font-medium text-[#A1A1AA]">Pending Claim</p>
                       <p className="text-2xl font-bold text-white font-display mt-1">
                         {pendingRoutes}
                       </p>
                     </div>
-                    <span className="flex h-2.5 w-2.5 rounded-full bg-amber-400" />
+                    <span className="shrink-0 flex h-2.5 w-2.5 rounded-full bg-amber-400" />
                   </div>
 
-                  <div className="rounded-2xl border border-[#2A2B30] bg-[#111214] p-4 flex items-center justify-between">
-                    <div>
+                  <div className="rounded-2xl border border-[#2A2B30] bg-[#111214] p-4 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
                       <p className="text-xs font-medium text-[#A1A1AA]">Failed Attempts</p>
                       <p className="text-2xl font-bold text-white font-display mt-1">
                         {failedRoutes}
                       </p>
                     </div>
-                    <span className="flex h-2.5 w-2.5 rounded-full bg-red-400" />
+                    <span className="shrink-0 flex h-2.5 w-2.5 rounded-full bg-red-400" />
                   </div>
                 </div>
               </div>

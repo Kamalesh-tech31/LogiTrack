@@ -2,19 +2,26 @@
 
 import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
-import { CheckCircle2, RefreshCw, Users } from "lucide-react";
+import { RefreshCw, Users } from "lucide-react";
 import ApprovedUserCard from "@/components/admin/ApprovedUserCard";
 import { fetchAdminApprovedUsers, type AdminUser } from "@/lib/api";
 
+type RoleFilter = "ALL" | "Business Owner" | "Delivery Agent";
+
+const isOwnerOrDriver = (user: AdminUser) =>
+  user.role === "Business Owner" || user.role === "Delivery Agent";
+
 export default function ApprovedUsersPage() {
   const [users, setUsers] = useState<AdminUser[]>([]);
+  const [roleFilter, setRoleFilter] = useState<RoleFilter>("ALL");
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   async function loadUsers() {
     try {
       const data = await fetchAdminApprovedUsers();
-      setUsers(Array.isArray(data) ? data : []);
+      const filtered = Array.isArray(data) ? data.filter(isOwnerOrDriver) : [];
+      setUsers(filtered);
     } catch (error: any) {
       console.error("Failed to fetch approved users:", error);
       toast.error(error?.message || "Failed to load approved users.");
@@ -33,6 +40,17 @@ export default function ApprovedUsersPage() {
     loadUsers();
   };
 
+  const ownerCount = users.filter((u) => u.role === "Business Owner").length;
+  const driverCount = users.filter((u) => u.role === "Delivery Agent").length;
+  const visibleUsers =
+    roleFilter === "ALL" ? users : users.filter((u) => u.role === roleFilter);
+
+  const filterPills: Array<{ key: RoleFilter; label: string; count: number }> = [
+    { key: "ALL", label: "All", count: users.length },
+    { key: "Business Owner", label: "Business Owners", count: ownerCount },
+    { key: "Delivery Agent", label: "Delivery Agents", count: driverCount },
+  ];
+
   if (loading) {
     return (
       <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3">
@@ -46,8 +64,8 @@ export default function ApprovedUsersPage() {
     <div className="space-y-8">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-4xl font-bold text-white tracking-tight">
               Approved Accounts
             </h1>
@@ -56,18 +74,46 @@ export default function ApprovedUsersPage() {
             </span>
           </div>
           <p className="text-[#A1A1AA] text-sm mt-1.5">
-            Verified Business Owners and Delivery Agents with active platform privileges.
+            Verified Business Owners and Delivery Agents with active platform privileges. Customers are auto-approved and excluded from KYC lists.
           </p>
         </div>
 
         <button
           onClick={handleRefresh}
           disabled={isRefreshing}
-          className="self-start sm:self-auto inline-flex items-center gap-2 px-4 py-2.5 bg-[#1A1B1E] hover:bg-[#2A2B30] text-[#A1A1AA] hover:text-white border border-[#2A2B30] rounded-2xl text-xs font-medium transition cursor-pointer disabled:opacity-50"
+          className="shrink-0 self-start sm:self-auto inline-flex items-center gap-2 px-4 py-2.5 bg-[#1A1B1E] hover:bg-[#2A2B30] text-[#A1A1AA] hover:text-white border border-[#2A2B30] rounded-2xl text-xs font-medium transition cursor-pointer disabled:opacity-50"
         >
           <RefreshCw size={14} className={isRefreshing ? "animate-spin" : ""} />
           <span>Refresh</span>
         </button>
+      </div>
+
+      {/* Role Filter Pills */}
+      <div className="flex flex-wrap items-center gap-2">
+        {filterPills.map((pill) => {
+          const active = roleFilter === pill.key;
+          return (
+            <button
+              key={pill.key}
+              type="button"
+              onClick={() => setRoleFilter(pill.key)}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl text-xs font-semibold border transition cursor-pointer ${
+                active
+                  ? "bg-[#F97316] text-white border-[#F97316] shadow-[0_0_15px_rgba(249,115,22,0.25)]"
+                  : "bg-[#1A1B1E] text-[#A1A1AA] border-[#2A2B30] hover:text-white hover:border-[#3F3F46]"
+              }`}
+            >
+              <span>{pill.label}</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-lg text-[11px] font-bold ${
+                  active ? "bg-white/20 text-white" : "bg-[#111214] text-[#A1A1AA]"
+                }`}
+              >
+                {pill.count}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
       {/* List / Empty State */}
@@ -77,15 +123,31 @@ export default function ApprovedUsersPage() {
             <Users size={32} />
           </div>
           <h3 className="text-xl font-semibold text-white">
-            No Approved Accounts Found
+            No Approved Owners or Drivers Found
           </h3>
           <p className="text-neutral-500 text-sm mt-2 max-w-md mx-auto">
-            Once pending accounts are verified and approved, their records and credentials will be indexed here.
+            Once pending Business Owner and Delivery Agent applications are verified and approved, their records will appear here.
           </p>
+        </div>
+      ) : visibleUsers.length === 0 ? (
+        <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-10 text-center shadow-lg">
+          <h3 className="text-lg font-semibold text-white">
+            No Approved {roleFilter === "Business Owner" ? "Business Owners" : "Delivery Agents"}
+          </h3>
+          <p className="text-neutral-500 text-sm mt-1.5 max-w-md mx-auto">
+            No approved accounts match the selected role filter.
+          </p>
+          <button
+            type="button"
+            onClick={() => setRoleFilter("ALL")}
+            className="mt-4 px-4 py-2 rounded-xl bg-[#111214] hover:bg-[#2A2B30] border border-[#2A2B30] text-xs font-semibold text-[#F4F4F5] transition cursor-pointer"
+          >
+            Show All
+          </button>
         </div>
       ) : (
         <div className="space-y-6">
-          {users.map((user) => (
+          {visibleUsers.map((user) => (
             <ApprovedUserCard key={user._id} user={user} />
           ))}
         </div>

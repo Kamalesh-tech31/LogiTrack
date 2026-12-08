@@ -2,29 +2,18 @@
 
 import { useState } from "react";
 import { Copy, Check, PackageCheck } from "lucide-react";
-import type { DeliveryItem } from "@/lib/api";
+import type { OwnerDeliveryRecord } from "@/lib/api";
+import { formatOrderCode } from "@/lib/orderCode";
 
 interface DeliveryTableProps {
-  deliveries: DeliveryItem[];
-}
-
-function formatDisplayId(rawId: string | null | undefined) {
-  if (!rawId) return "--";
-  if (rawId.startsWith("ORD-")) {
-    const parts = rawId.split("-");
-    const last = parts[parts.length - 1];
-    return `#${last.slice(-4)}`;
-  }
-  if (rawId.length > 8) {
-    return `#${rawId.slice(-4).toUpperCase()}`;
-  }
-  return `#${rawId}`;
+  deliveries: OwnerDeliveryRecord[];
 }
 
 export default function DeliveryTable({ deliveries }: DeliveryTableProps) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const handleCopyId = (id: string) => {
+    if (!id) return;
     void navigator.clipboard.writeText(id);
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 2000);
@@ -32,12 +21,16 @@ export default function DeliveryTable({ deliveries }: DeliveryTableProps) {
 
   return (
     <div className="bg-[#1A1B1E] border border-[#2A2B30] rounded-3xl p-6 shadow-sm space-y-4">
-      <div className="flex items-center justify-between pb-4 border-b border-[#2A2B30]/60">
-        <div>
-          <h2 className="text-lg font-bold text-white font-display">Delivery Dispatches</h2>
-          <p className="text-xs text-[#A1A1AA] mt-0.5">Live tracking records and destination logs</p>
+      <div className="flex items-center justify-between gap-3 pb-4 border-b border-[#2A2B30]/60">
+        <div className="min-w-0">
+          <h2 className="text-lg font-bold text-white font-display truncate">
+            Delivery Dispatches
+          </h2>
+          <p className="text-xs text-[#A1A1AA] mt-0.5 truncate">
+            Live tracking records and destination logs
+          </p>
         </div>
-        <span className="text-xs text-[#A1A1AA] font-mono">
+        <span className="text-xs text-[#A1A1AA] font-mono shrink-0">
           <span className="text-white font-bold">{deliveries.length}</span> Records
         </span>
       </div>
@@ -45,52 +38,62 @@ export default function DeliveryTable({ deliveries }: DeliveryTableProps) {
       <div className="space-y-3">
         {deliveries.length > 0 ? (
           deliveries.map((delivery) => {
-            const orderObj = delivery.order ?? {
-              orderId: delivery.orderId ?? delivery.id ?? "",
-              customerName: delivery.customer ?? "",
-            };
-            const rawId = String(orderObj.orderId || delivery.id || "");
-            const displayId = formatDisplayId(rawId);
-            const isCopied = copiedId === rawId;
+            const rawId = String(delivery.orderId || delivery.id || "");
+            const displayId = formatOrderCode(delivery.orderId, delivery.id);
+            const isCopied = Boolean(rawId) && copiedId === rawId;
             const status = (delivery.status || "pending").toLowerCase();
             const isDelivered = status === "delivered" || status === "completed";
-            const isInTransit = status === "in_transit" || status === "out for delivery";
+            const isInTransit =
+              status === "shipped" || status === "out-for-delivery";
+            const isFailedOrCancelled =
+              status === "failed" ||
+              status === "failed-attempt" ||
+              status === "returned" ||
+              status === "cancelled";
 
             return (
               <div
-                key={String(
-                  delivery._id ??
-                    delivery.id ??
-                    orderObj.orderId ??
-                    `${Math.random()}`,
-                )}
-                className="flex items-center justify-between p-4 rounded-2xl bg-[#111214] border border-[#2A2B30] hover:border-[#2A2B30]/90 transition"
+                key={delivery.id || delivery.orderId}
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-[#111214] border border-[#2A2B30] hover:border-[#2A2B30]/90 transition"
               >
-                <div>
-                  <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 min-w-0">
                     <button
                       type="button"
                       onClick={() => handleCopyId(rawId)}
-                      title={`Copy full ID: ${rawId}`}
-                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-[#1A1B1E] border border-[#2A2B30] text-[11px] font-mono text-[#A1A1AA] hover:text-[#F97316] hover:border-[#F97316]/40 transition cursor-pointer"
+                      title={
+                        rawId
+                          ? `${displayId} — Copy full ID: ${rawId}`
+                          : displayId
+                      }
+                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-[#1A1B1E] border border-[#2A2B30] text-[11px] font-mono text-[#A1A1AA] hover:text-[#F97316] hover:border-[#F97316]/40 transition cursor-pointer shrink-0"
                     >
                       <span>{displayId}</span>
-                      {isCopied ? <Check size={10} className="text-green-400" /> : <Copy size={10} />}
+                      {isCopied ? (
+                        <Check size={10} className="text-green-400" />
+                      ) : (
+                        <Copy size={10} />
+                      )}
                     </button>
-                    <span className="text-xs font-bold text-white font-display">
-                      {orderObj.customerName || "Customer"}
+                    <span
+                      className="text-xs font-bold text-white font-display min-w-0 truncate"
+                      title={delivery.customer || "Customer"}
+                    >
+                      {delivery.customer || "Customer"}
                     </span>
                   </div>
                 </div>
 
-                <div className="text-right flex items-center gap-3">
+                <div className="text-right flex items-center gap-3 shrink-0">
                   <span
-                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold ${
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${
                       isDelivered
                         ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
                         : isInTransit
                           ? "bg-[#F97316]/10 text-[#FDBA74] border border-[#F97316]/30"
-                          : "bg-amber-500/10 text-amber-400 border border-amber-500/30"
+                          : isFailedOrCancelled
+                            ? "bg-red-500/10 text-red-400 border border-red-500/30"
+                            : "bg-amber-500/10 text-amber-400 border border-amber-500/30"
                     }`}
                   >
                     <span
@@ -99,13 +102,20 @@ export default function DeliveryTable({ deliveries }: DeliveryTableProps) {
                           ? "bg-emerald-400"
                           : isInTransit
                             ? "bg-[#F97316] animate-pulse"
-                            : "bg-amber-400 animate-pulse"
+                            : isFailedOrCancelled
+                              ? "bg-red-400"
+                              : "bg-amber-400 animate-pulse"
                       }`}
                     />
-                    <span className="capitalize">{status}</span>
+                    <span className="capitalize">
+                      {status.replace(/-/g, " ")}
+                    </span>
                   </span>
 
-                  <span className="text-[11px] text-[#A1A1AA] font-mono hidden sm:inline-block">
+                  <span
+                    className="text-[11px] text-[#A1A1AA] font-mono hidden sm:inline-block shrink-0 max-w-[120px] truncate"
+                    title={`ETA: ${delivery.eta || "Standard"}`}
+                  >
                     ETA: {delivery.eta || "Standard"}
                   </span>
                 </div>

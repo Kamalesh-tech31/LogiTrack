@@ -3,7 +3,6 @@
 import React, { useState, useEffect } from "react";
 import {
   CheckCircle2,
-  Package,
   MapPin,
   ArrowRight,
   X,
@@ -12,6 +11,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CheckoutMapPreview } from "./CheckoutMapPreview";
+import { formatOrderCode } from "@/lib/orderCode";
 
 interface OrderSuccessModalProps {
   isOpen: boolean;
@@ -47,6 +47,7 @@ export function OrderSuccessModal({
     typeof latitude === "number" && !isNaN(latitude) ? latitude : 13.0827;
   const safeLng =
     typeof longitude === "number" && !isNaN(longitude) ? longitude : 80.2707;
+  const formattedOrderCode = orderId ? formatOrderCode(orderId) : "";
 
   return (
     <>
@@ -79,16 +80,16 @@ export function OrderSuccessModal({
           </div>
 
           {/* Map Preview Section (Strictly bounded inside modal) */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-[11px] font-semibold text-[#A1A1AA] px-0.5">
-              <div className="flex items-center gap-1.5 uppercase tracking-wider">
-                <MapPin className="h-3.5 w-3.5 text-[#F97316]" />
-                <span>Destination Map Preview</span>
+          <div className="space-y-1.5 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-[#A1A1AA] px-0.5">
+              <div className="flex items-center gap-1.5 uppercase tracking-wider min-w-0">
+                <MapPin className="h-3.5 w-3.5 text-[#F97316] shrink-0" />
+                <span className="truncate">Destination Map Preview</span>
               </div>
               <button
                 type="button"
                 onClick={() => setShowLargeMap(true)}
-                className="inline-flex items-center gap-1 text-[#F97316] hover:text-[#EA580C] transition cursor-pointer font-bold text-[11px]"
+                className="inline-flex items-center gap-1 text-[#F97316] hover:text-[#EA580C] transition cursor-pointer font-bold text-[11px] shrink-0"
               >
                 <Maximize2 className="h-3 w-3" />
                 <span>View Larger Map</span>
@@ -109,15 +110,20 @@ export function OrderSuccessModal({
           </div>
 
           {/* Order Details Card */}
-          <div className="rounded-2xl border border-[#2A2B30] bg-[#111214] p-4 space-y-2.5">
+          <div className="rounded-2xl border border-[#2A2B30] bg-[#111214] p-4 space-y-2.5 min-w-0">
             {orderId && (
-              <div className="flex items-center justify-between text-xs pb-2 border-b border-[#2A2B30]">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs pb-2 border-b border-[#2A2B30]">
                 <span className="text-[#A1A1AA]">Order Reference</span>
-                <span className="font-mono font-bold text-white">{orderId}</span>
+                <span
+                  title={orderId}
+                  className="font-mono font-bold text-white truncate max-w-full"
+                >
+                  {formattedOrderCode}
+                </span>
               </div>
             )}
 
-            <div className="flex items-center justify-between text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="text-[#A1A1AA]">Items Ordered</span>
               <span className="font-semibold text-white">
                 {itemsCount} {itemsCount === 1 ? "Product" : "Products"}
@@ -125,7 +131,7 @@ export function OrderSuccessModal({
             </div>
 
             {typeof totalAmount === "number" && (
-              <div className="flex items-center justify-between text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="text-[#A1A1AA]">Total Amount</span>
                 <span className="font-bold text-[#F97316]">
                   ₹{totalAmount.toLocaleString()}
@@ -134,12 +140,15 @@ export function OrderSuccessModal({
             )}
 
             {deliveryAddress && (
-              <div className="pt-2 border-t border-[#2A2B30] space-y-1">
+              <div className="pt-2 border-t border-[#2A2B30] space-y-1 min-w-0">
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#A1A1AA] uppercase tracking-wider">
-                  <MapPin className="h-3.5 w-3.5 text-[#F97316]" />
+                  <MapPin className="h-3.5 w-3.5 text-[#F97316] shrink-0" />
                   <span>Delivery Address</span>
                 </div>
-                <p className="text-xs text-[#F4F4F5] font-medium leading-relaxed pl-5 line-clamp-2">
+                <p
+                  title={deliveryAddress}
+                  className="text-xs text-[#F4F4F5] font-medium leading-relaxed pl-5 line-clamp-2 break-words"
+                >
                   {deliveryAddress}
                 </p>
               </div>
@@ -165,16 +174,19 @@ export function OrderSuccessModal({
         <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 sm:p-6 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
           <div className="relative w-full max-w-4xl h-[80vh] bg-[#1A1B1E] border border-[#2A2B30] rounded-3xl shadow-2xl flex flex-col overflow-hidden">
             {/* Modal Header */}
-            <div className="flex items-center justify-between p-4 px-6 border-b border-[#2A2B30] bg-[#111214]/90 z-10">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#F97316]/10 border border-[#F97316]/30 text-[#F97316]">
+            <div className="flex flex-wrap items-center justify-between gap-3 p-4 px-5 sm:px-6 border-b border-[#2A2B30] bg-[#111214]/90 z-10 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#F97316]/10 border border-[#F97316]/30 text-[#F97316]">
                   <MapPin className="h-4 w-4" />
                 </div>
-                <div>
-                  <h4 className="text-sm font-bold text-white font-display">
+                <div className="min-w-0 flex-1">
+                  <h4 className="text-sm font-bold text-white font-display truncate">
                     Delivery Destination Map (Full View)
                   </h4>
-                  <p className="text-xs text-[#A1A1AA] truncate max-w-md">
+                  <p
+                    title={deliveryAddress || `Coordinates: ${safeLat.toFixed(4)}, ${safeLng.toFixed(4)}`}
+                    className="text-xs text-[#A1A1AA] truncate max-w-full"
+                  >
                     {deliveryAddress || `Coordinates: ${safeLat.toFixed(4)}, ${safeLng.toFixed(4)}`}
                   </p>
                 </div>
@@ -185,7 +197,7 @@ export function OrderSuccessModal({
                 variant="outline"
                 size="sm"
                 onClick={() => setShowLargeMap(false)}
-                className="border-[#2A2B30] bg-[#1A1B1E] hover:bg-[#2A2B30] text-white text-xs font-semibold rounded-xl cursor-pointer flex items-center gap-1.5"
+                className="border-[#2A2B30] bg-[#1A1B1E] hover:bg-[#2A2B30] text-white text-xs font-semibold rounded-xl cursor-pointer flex items-center gap-1.5 shrink-0"
               >
                 <Minimize2 className="h-3.5 w-3.5" />
                 <span>Close Full Map</span>

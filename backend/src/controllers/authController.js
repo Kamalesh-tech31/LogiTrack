@@ -6,6 +6,7 @@ const RegistrationOtp = require("../models/RegistrationOtp");
 const Order = require("../models/Order");
 const Product = require("../models/product");
 const uploadToCloudinary = require("../utils/uploadToCloudinary");
+const { normalizeGstin, validateGstinFormat } = require("../utils/gstin");
 const {
   isGmailAddress,
   normalizeEmail,
@@ -73,32 +74,86 @@ function applyProfileUpdates(targetUser, payload) {
 
 const DELETION_CONFIRMATION = "DELETE MY ACCOUNT";
 
-async function cancelOpenOrders(filter, reason) {
-  const openOrders = await Order.find({
-    ...filter,
-    status: { $nin: ["completed", "delivered"] },
-  });
+const OPEN_STATUSES = [
+  "pending",
+  "processing",
+  "assigned",
+  "shipped",
+  "out-for-delivery",
+];
 
-  if (!openOrders.length) {
-    return [];
+const STOCK_RESTORABLE_STATUSES = new Set([
+  "pending",
+  "processing",
+  "assigned",
+]);
+
+async function cancelOpenOrders(filter, reason) {
+  const candidateOrders = await Order.find({
+    ...filter,
+    status: { $in: OPEN_STATUSES },
+  })
+    .select("_id")
+    .lean();
+
+  const summary = {
+    cancelledCount: 0,
+    stockRestoredOrders: 0,
+    unStockRestoredShippedOrOutCount: 0,
+  };
+
+  if (!candidateOrders.length) {
+    return summary;
   }
 
-  const cancelledAt = new Date();
-  const orderIds = openOrders.map((order) => order._id);
+  const now = new Date();
 
-  await Order.updateMany(
-    { _id: { $in: orderIds } },
-    {
-      $set: {
-        status: "cancelled",
-        cancellationReason: reason,
-        cancelledAt,
-        assignedAgent: null,
+  for (const ord of candidateOrders) {
+    const prevOrder = await Order.findOneAndUpdate(
+      {
+        _id: ord._id,
+        ...filter,
+        status: { $in: OPEN_STATUSES },
       },
-    },
-  );
+      {
+        $set: {
+          status: "cancelled",
+          cancellationReason: reason,
+          cancelledAt: now,
+          assignedAgent: null,
+        },
+      },
+      { returnDocument: "before" },
+    );
 
-  return openOrders;
+    if (!prevOrder) {
+      continue;
+    }
+
+    summary.cancelledCount += 1;
+
+    if (STOCK_RESTORABLE_STATUSES.has(prevOrder.status)) {
+      if (Array.isArray(prevOrder.items)) {
+        for (const item of prevOrder.items) {
+          if (
+            item &&
+            item.product &&
+            Number.isFinite(item.quantity) &&
+            item.quantity > 0
+          ) {
+            await Product.findByIdAndUpdate(item.product, {
+              $inc: { stock: item.quantity },
+            });
+          }
+        }
+      }
+      summary.stockRestoredOrders += 1;
+    } else {
+      summary.unStockRestoredShippedOrOutCount += 1;
+    }
+  }
+
+  return summary;
 }
 
 async function softDeleteUser(user) {
@@ -131,6 +186,16 @@ const register = async (req, res) => {
       businessName,
       businessAddress,
     } = req.body;
+
+    const rawGstNumber = req.body.gstNumber ?? req.body.gstin;
+    const gstCheck =
+      role === "Business Owner" ? validateGstinFormat(rawGstNumber) : null;
+
+    if (gstCheck && !gstCheck.valid) {
+      return res.status(400).json({
+        message: gstCheck.error,
+      });
+    }
 
     let warehouseAddress = req.body.warehouseAddress;
     if (typeof warehouseAddress === "string") {
@@ -172,6 +237,12 @@ const register = async (req, res) => {
       confirmPassword,
       role,
       businessName,
+      gstNumber:
+        role === "Business Owner"
+          ? gstCheck.normalized
+          : rawGstNumber
+            ? normalizeGstin(rawGstNumber)
+            : "",
       businessAddress,
       warehouseAddress,
       defaultAddress,

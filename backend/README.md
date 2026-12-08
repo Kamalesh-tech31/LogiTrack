@@ -1,120 +1,109 @@
-# LogiTrack / DevFusion — Backend
+# LogiTrack Backend
 
-This folder contains the Express + MongoDB backend that powers the LogiTrack/DevFusion application. It provides authentication, product and order management, delivery tracking, analytics, and supporting utilities used by the Next.js frontend.
+Verified on 2026-12-07 against commit 85cbd62 (reflects committed history plus uncommitted Batches 2-6 pre-deployment updates in the working tree).
 
-**Quick summary**
-- **Stack**: Node.js, Express, MongoDB (Mongoose)
-- **Main entry**: [src/server.js](src/server.js)
-- **DB config**: [src/config/db.js](src/config/db.js)
-- **Install / run**: See **Quick start** below
+Node.js (`CommonJS`), Express 5, and Mongoose 9 REST API server powering authentication, OTP registration & admin access, owner catalog & inventory management, customer ordering & tracking, last-mile driver dispatch & OTP handover, analytics, and KYC verification.
 
-**Status**: Development — contains APIs for customers, owners and delivery agents.
+---
 
-**Table of contents**
-- **Quick start**
-- **Environment**
-- **Architecture & flow**
-- **Models** (summary)
-- **Key routes / endpoints**
-- **Auth & security**
-- **Middleware & error handling**
-- **Dev scripts & testing**
+## Architecture and Entrypoints
 
-**Quick start**
-- Install deps:
+- `backend/server.js` — Root entrypoint wrapper loading `dotenv` and requiring `src/server.js`.
+- `backend/src/server.js` — Loads `dotenv`, resolves `PORT` (`Number(process.env.PORT || 5000)`), connects to MongoDB via `src/config/db.js`, starts HTTP listening on `0.0.0.0`, and exports `app`.
+- `backend/src/app.js` — Pure Express application builder (no `dotenv.config()`, no DB connection, no `app.listen()`) imported by both `src/server.js` and the Jest integration test suite. Configures `trust proxy`, global middleware (`corsConfig`, `helmet()`, `express.json({ limit: "1mb" })`, `express.urlencoded({ extended: true, limit: "1mb" })`, `globalLimiter`, `requestLogger`), `/health`, `/`, all 13 API routers, a JSON 404 handler, and `errorHandler`.
 
-```bash
-cd backend
-npm install
-```
+---
 
-- Run in development (nodemon):
+## Route Inventory Summary
 
-```bash
-npm run dev
-```
+67 endpoints are registered in `backend/src/app.js`. See [../docs/api.md](../docs/api.md) for complete per-endpoint request/response schemas and auth rules.
 
-- Start production:
+| Mount Prefix | Router Module | Endpoints | Primary Roles |
+| :--- | :--- | :--- | :--- |
+| `/health`, `/` | `src/app.js` | 2 | Public |
+| `/api/auth` | `src/routes/authRoutes.js` | 8 | Public (`register`, `login`, OTP) & Authenticated (`me`, `password`, `account`) |
+| `/api/customer/products` | `src/routes/customerProductRoutes.js` | 2 | Public |
+| `/api/customer/orders` | `src/routes/customerOrderRoutes.js` | 2 | Authenticated (scoped by `customerId`) |
+| `/api/delivery` | `src/routes/deliveryTrackingRoutes.js` | 1 | Customer, Owner, or Assigned Agent (per-order match; 404 otherwise) |
+| `/api/customer/analytics` | `src/routes/customerAnalyticsRoutes.js` | 1 | Authenticated (scoped by `customerId`) |
+| `/api/products` | `src/routes/productRoutes.js` | 7 | `Business Owner` (`ownerId`-scoped) |
+| `/api/orders` | `src/routes/orderRoutes.js` | 5 | `Customer` (`POST /`, `DELETE /:id`), role-scoped `GET` (note `GET /business` lacks explicit `isBusinessOwner` check and scopes by `ownerId`) |
+| `/api/inventory` | `src/routes/inventoryRoutes.js` | 6 | `Business Owner` (`ownerId`-scoped; includes `PUT /:productId`, `POST /:productId/restock`, `POST /:productId/adjust`) |
+| `/api/deliveries` | `src/routes/deliveries.js` | 18 | `Delivery Agent` (claim, bulk-claim, telemetry, warehouse/customer milestones, OTP verify, history, earnings) & `Business Owner` (`owner=true`, `assign`) |
+| `/api/delivery-agents` | `src/routes/deliveryAgents.js` | 2 | `Business Owner` |
+| `/api/analytics` | `src/routes/analyticsRoutes.js` | 1 | `Business Owner` |
+| `/api/notifications` | `src/routes/notificationRoutes.js` | 3 | Authenticated (filtered by `recipient` + `recipientRole`) |
+| `/api/admin` | `src/routes/adminRoutes.js` | 9 | `Admin` (`status: "approved"` required via `authenticateAdmin`) |
 
-```bash
-npm start
-```
+---
 
-See [package.json](package.json) for scripts and dependencies.
+## Auth and Role Matrix
 
-**Environment**
-- Copy or create a `.env` file in `backend/` with at least:
-   - `MONGO_URI` or `MONGODB_URI` — MongoDB connection string
-   - `JWT_SECRET` — signing secret for JSON Web Tokens
-   - `PORT` — optional, defaults to `5000`
-   - `FRONTEND_URL` — optional, used for CORS (defaults to `http://localhost:3000`)
+- **`authenticateToken`** (`src/middleware/authenticateToken.js`): Verifies `Authorization: Bearer <token>` using `JWT_SECRET`, loads active `User` (`isActive !== false`, omitting `password`), and sets `req.user` (`req.user.id = user._id.toString()`). Returns `401` when missing or inactive user, `403` when JWT is invalid/expired. Does not check `user.status === "approved"`.
+- **`authenticateAdmin`** (`src/middleware/authenticateAdmin.js`): Verifies Bearer JWT, loads active `User`, and strictly requires `user.role === "Admin"` and `user.status === "approved"` (`403` if wrong role/unapproved, `401` if invalid/missing token).
+- **Role helpers** (`src/services/deliveryOtpService.js`):
+  - `isBusinessOwner(user)`: exact `user.role === "Business Owner"`.
+  - `isDeliveryAgent(user)`: checks `"Delivery Agent"` plus delivery/agent variants across `role` / `userType` / `accountType` / `type`, excluding business owner/customer/admin/user.
 
-**Architecture & flow**
-- `src/server.js` bootstraps the Express app, attaches global middleware (CORS, JSON parsing, request logger), connects to MongoDB using [src/config/db.js](src/config/db.js) and registers route groups mounted under `/api/*`.
-- Route groups are divided between customer-facing APIs (under `/api/customer/*`, `/api/tracking`) and admin/delivery APIs (`/api/products`, `/api/orders`, `/api/deliveries`, `/api/analytics`, etc.).
-- Controllers implement the business logic and interact with Mongoose models in `src/models/`.
+---
 
-**Models (summary)**
-All models are Mongoose schemas in `src/models/`. Key models and a short description of important fields:
+## Mongoose Models (`backend/src/models/`)
 
-- **User** (`src/models/User.js`): `fullName`, `email` (unique), `password` (hashed), `role` (enum: Business Owner, Delivery Agent, Customer), business metadata.
-- **Product** (`src/models/product.js`): owner reference (`ownerId` → `User`), `name`, `description`, `price`, `images`, `stock`, `sku`, `category`, `isActive`.
-- **CustomerProduct** (`src/models/CustomerProduct.js`): simplified product model exposed to customers (name, description, image, price, stock, rating, deliveryTime).
-- **Order / CustomerOrder** (`src/models/Order.js`, `src/models/CustomerOrder.js`): orders contain `orderId`, customer, `items` (product refs + qty + price), `status`, `totalPrice` / `amount`, shipping address, timestamps. `CustomerOrder` includes JSON transforms to expose `id` and `customer` keys.
-- **OrderTracking** (`src/models/OrderTracking.js`): per-order tracking `steps` with `title`, `description`, `status`, `timestamp`.
-- **Delivery / DeliveryTracking** (`src/models/Delivery.js`, `src/models/DeliveryTracking.js`): deliveries include `id`, `customer`, `address`, `eta`, `status`, `priority`, `location` and `tracking` fields. `DeliveryTracking` stores origin/destination/currentPosition + waypoints and estimated delivery.
-- **DeliveryAgent** (`src/models/DeliveryAgent.js`): agent `name`, `contact`, `isAvailable`, `vehicle`.
-- **LocationUpdate** (`src/models/LocationUpdate.js`): single delivery location ping with `deliveryId`, `latitude`, `longitude`, `displayName`, `formattedAddress`, `city/state/country`, `timestamp`.
-- **DashboardStats** (`src/models/DashboardStats.js`): cached dashboard metrics (totalOrders, items, pending, revenue).
-- **CustomerAnalytics** (`src/models/CustomerAnalytics.js`): aggregates like `totalRevenue`, `revenueTrend`, `ordersTrend`, `categoryDistribution`.
+| Model | File | Key Fields and Indexes |
+| :--- | :--- | :--- |
+| `User` | `User.js` | `email` (`unique`), `password`, `role` (`Business Owner`, `Delivery Agent`, `Customer`, `Admin`), `status` (`pending`, `approved`, `rejected`; Customer auto-approved via `pre("save")` hook), `gstNumber`, `warehouseAddress`, `defaultAddress`, `documents` (`aadhaar`, `gstCertificate`, `shopLicense`, `drivingLicense`), `isActive`, `agentStatus`, `deletedAt`. |
+| `Order` | `Order.js` | `orderId` (`unique`, `index`), `customerId`, `ownerId`, `items`, `totalPrice`, `pickupAddress`, `deliveryAddress`, `status` (10-state enum), `deliveryStage` (7-stage enum), `assignedAgent`, `claimedBy`, `batchId`, `sequenceOrder`, `agentLocation`, `customerVerified`, `deliveryOtp` (`codeHash`, `expiresAt`, `attempts`), `cancelledAt`, `cancellationReason`. |
+| `Product` | `product.js` | Note lowercase filename `product.js`. `ownerId`, `name`, `description`, `price`, `images`, `category`, `sku` (`index`), `stock`, `minStock` (default `5`), `isActive`, `deletedAt`. |
+| `InventoryHistory` | `InventoryHistory.js` | `ownerId`, `productId`, `productName`, `type` (`restock`, `adjustment`, `legacy`), `action`, `quantity`, `previousStock`, `newStock`, `note`, `details`, `timestamp`. |
+| `Notification` | `Notification.js` | `recipient`, `recipientRole`, `type`, `title`, `message`, `orderId`, `orderCode`, `metadata`, `isRead`, TTL index `{ createdAt: 1 }` expiring after `86400`s (24h). |
+| `RegistrationOtp` | `RegistrationOtp.js` | `email` (`index`), `otp` (bcrypt hash), `expiresAt`, `verified`, `usedAt`, `attempts`, `resendCount`, `lastSentAt`, `resendWindowStart`, `registrationTokenHash`, TTL index `{ expiresAt: 1 }` (`expireAfterSeconds: 0`). |
+| `LocationUpdate` | `LocationUpdate.js` | `deliveryId` (`index`), `latitude`, `longitude`, `source`, `displayName`, `formattedAddress`, `city`, `state`, `country`, `postalCode`, `timestamp`. |
+| `DeliveryAgent` | `DeliveryAgent.js` | Legacy model: `name`, `contact`, `isAvailable`, `vehicle`. Written by `POST /api/delivery-agents`, not read by `GET /api/delivery-agents`. |
 
-**Key routes / endpoints**
-Routes are defined in `src/routes/`. Representative endpoints:
+---
 
-- Authentication: `POST /api/auth/register`, `POST /api/auth/login` ([src/routes/authRoutes.js](src/routes/authRoutes.js)).
-- Products (admin): `GET/POST/PUT/DELETE /api/products` ([src/routes/productRoutes.js](src/routes/productRoutes.js)).
-- Customer products: `GET/POST /api/customer/products` ([src/routes/customerProductRoutes.js](src/routes/customerProductRoutes.js)).
-- Orders:
-   - Customer orders: `GET/POST/PUT/DELETE /api/customer/orders` ([src/routes/customerOrderRoutes.js](src/routes/customerOrderRoutes.js)).
-   - Admin orders: `GET/POST/PUT/DELETE /api/orders` ([src/routes/orderRoutes.js](src/routes/orderRoutes.js)).
-- Tracking:
-   - Order tracking: `/api/tracking` ([src/routes/orderTrackingRoutes.js](src/routes/orderTrackingRoutes.js)).
-   - Delivery tracking: `/api/delivery` ([src/routes/deliveryTrackingRoutes.js](src/routes/deliveryTrackingRoutes.js)).
-- Deliveries & dashboard: `/api/deliveries` group includes `GET /`, `POST /`, `PUT /:id`, `PATCH /:id/status`, `GET /dashboard`, `GET /earnings` ([src/routes/deliveries.js](src/routes/deliveries.js)).
-- Location updates: `POST /api/location-updates`, `GET /api/location-updates/latest` ([src/routes/locations.js](src/routes/locations.js)).
+## Services and Utilities
 
-Controllers validate input, query models and return JSON responses with standard HTTP codes (200, 201, 400, 404, 500).
+- **Services (`src/services/`)**:
+  - `registrationOtpService.js`: Generates 6-digit bcrypt-hashed OTPs (default 5m expiry, 60s resend cooldown, 5 resends per 15m, max 5 attempts), verifies OTPs, signs short-lived `registrationToken`, completes user registration with GSTIN validation (`validateGstinFormat`) for Business Owners, and sends HTML OTP emails via Brevo/Gmail SMTP.
+  - `deliveryOtpService.js`: Role helpers (`isBusinessOwner`, `isDeliveryAgent`), generates 6-digit bcrypt-hashed delivery handover OTPs (default `DELIVERY_OTP_EXPIRY_MINUTES = 10`, `OTP_RESEND_COOLDOWN_SECONDS = 30`, `MAX_OTP_ATTEMPTS = 5`; returns `devOtp` outside production), emails OTPs to customer, verifies OTP (`AT_CUSTOMER` / `OTP_REQUESTED`).
+  - `notificationService.js`: Creates per-order event notifications (`order-placed`, `order-assigned`, `order-shipped`, `order-claimed`, `customer-verified`, `order-delivered`, `order-completed`, `order-cancelled`) and role notifications (`product-added`, `product-updated`, `product-stock-low`, `delivery-agent-added`).
+  - `geocodingService.js`: Queries Geoapify when `GEOAPIFY_API_KEY` is configured and falls back to OpenStreetMap Nominatim.
+- **Utilities (`src/utils/`)**:
+  - `gstin.js`: Indian GSTIN normalizer, 15-character structural format validator, Luhn mod-36 check-digit calculator (`computeGstinCheckDigit`), and informational checker (`verifyGstinCheckDigit` used only for admin responses).
+  - `geo.js`: Haversine distance (`getDistanceFromLatLonInKm`) and road-network sequencing via OSRM (`router.project-osrm.org`, 4s timeout) with Haversine nearest-neighbor fallback (`computeRouteSequenceRoad`).
+  - `uploadToCloudinary.js`: Streams buffers or imports HTTPS URLs into Cloudinary folders.
 
-**Authentication & security**
-- JWT-based auth: `src/controllers/authController.js` issues JWTs signed with `JWT_SECRET` for login/register flows. Token verification middleware is `src/middleware/authenticateToken.js` and is applied to protected routes (see `src/routes/productRoutes.js` which uses `authenticateToken`).
-- Passwords hashed with `bcryptjs` and simple password rules enforced at registration.
+---
 
-**Middleware & error handling**
-- Request logging: `src/middleware/requestLogger.js` logs incoming requests.
-- CORS config: `src/middleware/corsConfig.js` and CORS enabled in `src/server.js` (reads `FRONTEND_URL`).
-- Input validation helpers: `src/middleware/validateRequest.js` uses Joi where controllers choose to validate.
-- Error handling: global error handler is `src/middleware/errorHandler.js` and is mounted at the end of the middleware stack to convert thrown errors into JSON responses.
+## Middleware, Rate Limits, Upload Rules, and Error Format
 
-**Database**
-- `src/config/db.js` connects to MongoDB using Mongoose. Defaults to `mongodb://localhost:27017/devfusion` when no env var is present. Mongoose models use `timestamps` in schemas where appropriate.
+- **Security & Parsing (`src/app.js`)**: `TRUST_PROXY` (defaults to `false`), `corsConfig.js`, `helmet()`, `express.json({ limit: "1mb" })`, `express.urlencoded({ extended: true, limit: "1mb" })`, `requestLogger`.
+- **Rate Limit Tiers (`src/middleware/rateLimiter.js`, in-memory stores; returns HTTP `429` `{ success: false, message: "Too many requests. Please try again in a few minutes." }`)**:
+  - `globalLimiter`: `1000 / 15m` (skips `/health`, keyed by verified JWT user ID else IP).
+  - `loginIpLimiter` (`30 / 15m`, `skipSuccessfulRequests: true`), `loginAccountLimiter` (`10 / 15m` per IP+email, `skipSuccessfulRequests: true`).
+  - `requestOtpIpLimiter` (`10 / 15m`), `requestOtpEmailLimiter` (`5 / 15m`).
+  - `verifyOtpIpLimiter` (`20 / 15m`), `verifyOtpEmailLimiter` (`10 / 15m`).
+  - `registerUploadLimiter` (`5 / 1h` per IP on `POST /api/auth/register`).
+  - `accountSensitiveLimiter` (`10 / 15m` per user ID on `PUT /api/auth/me/password`, `DELETE /api/auth/account`).
+  - `deliveryOtpGenerateLimiter` (`6 / 15m` per user+order), `deliveryOtpVerifyLimiter` (`10 / 15m` per user+order).
+- **Upload Rules (`src/config/multer.js`, `src/middleware/validateUpload.js`)**:
+  - Memory storage only (`multer.memoryStorage()`), max `60` non-file fields (`100 KB` each).
+  - `documentUpload` (`POST /api/auth/register`): fields `aadhaar`, `drivingLicense`, `gstCertificate`, `shopLicense` (`maxCount: 1` each, max `4` files total, `5 MB` per file, `64` parts). Magic-byte validated (`>= 12` bytes) for JPEG, PNG, WebP, or PDF.
+  - `productImageUpload` (`/api/products/*`): `.single("image")` (`3 MB` max, `1` file, `61` parts). Magic-byte validated for JPEG, PNG, or WebP.
+- **Error Format (`src/middleware/errorHandler.js`)**:
+  - Standard error JSON: `{ "success": false, "message": "<reason>" }` (adds `"details": string[]` on Mongoose `ValidationError`).
+  - Status mappings: `LIMIT_FILE_SIZE` / `entity.too.large` -> `413`; other `MulterError` / `entity.parse.failed` / Mongoose `ValidationError` / `CastError` / duplicate key -> `400`; unhandled 5xx -> `500` `"Internal server error"`. *(Note: some controllers return `{ message }` directly via `res.status(...).json(...)` without `success: false`.)*
 
-**Development & testing**
-- Dev server: `npm run dev` uses `nodemon` to reload on changes.
-- Tests: `npm test` (Jest is installed; add tests under a `__tests__` folder to exercise controllers and helpers).
+---
 
-**Notes & next steps**
-- Consider adding OpenAPI/Swagger docs and request/response examples for each route.
-- Add rate-limiting and stricter validation for production deployments.
-- Add migrations / seed scripts for initial data (delivery agents, sample products) if needed.
+## Environment, Scripts, and Tests
 
-**Where to look in code**
-- App bootstrap: [src/server.js](src/server.js)
-- DB connection: [src/config/db.js](src/config/db.js)
-- Auth: [src/controllers/authController.js](src/controllers/authController.js)
-- Delivery flows: [src/controllers/deliveryController.js](src/controllers/deliveryController.js)
-- Models: [src/models](src/models)
-
-If you'd like, I can:
-- add a simple Postman collection / OpenAPI spec for these endpoints,
-- or run quick tests against the dev server (if you want me to start it here).
-
+- See [../README.md](../README.md) and `.env.example` for every environment variable.
+- Scripts (`backend/package.json`):
+  - `npm start` — runs `node src/server.js`
+  - `npm run dev` — runs `nodemon src/server.js`
+  - `npm test` — runs `jest --runInBand`
+- Automated Test Suite (`backend/tests/`, `jest.config.js`):
+  - Uses `mongodb-memory-server` and `supertest(src/app.js)` with isolated test env vars in `tests/env.js` and `tests/setup.js` — never loads `.env` and never connects to MongoDB Atlas.
+  - Suites (4 suites, 37 passing tests): `characterization.test.js` (order stock & rollback, customer cancel, concurrent driver claim, role gates, tracking access), `fixes.test.js` (F1 `cancelOpenOrders` stock rule, F2 `approveUser` doc/location gates, F3 atomic `bulkClaimOrders` race + cap + compaction), `inventory.test.js` (concurrent restocks, adjust, ownership, validation), `gstin.test.js` (Luhn mod-36 unit tests on published GSTINs, admin role filtering, registration GSTIN format vs check-digit behavior).

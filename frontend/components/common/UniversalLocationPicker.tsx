@@ -33,7 +33,6 @@ export interface LocationData {
   longitude?: number;
   label?: string;
   businessName?: string;
-  savedId?: string;
 }
 
 interface UniversalLocationPickerProps {
@@ -311,36 +310,39 @@ export function UniversalLocationPicker({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 min-w-0">
       {/* Header / Title */}
       {title && (
-        <div>
-          <h3 className="text-sm font-bold text-white font-display flex items-center gap-2">
-            <MapPin className="h-4 w-4 text-[#F97316]" />
-            <span>{title}</span>
-            {required && <span className="text-red-400 text-xs">*</span>}
+        <div className="min-w-0">
+          <h3 className="text-sm font-bold text-white font-display flex items-center gap-2 flex-wrap min-w-0">
+            <MapPin className="h-4 w-4 text-[#F97316] shrink-0" />
+            <span className="break-words min-w-0">{title}</span>
+            {required && <span className="text-red-400 text-xs shrink-0">*</span>}
           </h3>
-          {subtitle && <p className="text-xs text-[#A1A1AA] mt-0.5">{subtitle}</p>}
+          {subtitle && <p className="text-xs text-[#A1A1AA] mt-0.5 break-words">{subtitle}</p>}
         </div>
       )}
 
       {/* Default Address Suggestion Preset (if available and not yet applied) */}
       {defaultSuggestion && defaultSuggestion.latitude && (
-        <div className="rounded-2xl border border-[#2A2B30] bg-[#111214] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm hover:border-[#F97316]/40 transition">
-          <div className="flex items-start gap-3 min-w-0">
+        <div className="rounded-2xl border border-[#2A2B30] bg-[#111214] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm hover:border-[#F97316]/40 transition min-w-0">
+          <div className="flex items-start gap-3 min-w-0 flex-1">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F97316]/10 border border-[#F97316]/30 text-[#F97316]">
               <Home className="h-4 w-4" />
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-white font-display">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 flex-wrap min-w-0">
+                <span className="text-xs font-bold text-white font-display truncate">
                   {defaultSuggestionLabel}
                 </span>
-                <span className="text-[10px] font-mono px-2 py-0.2 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">
+                <span className="text-[10px] font-mono px-2 py-0.2 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 shrink-0">
                   Preset Available
                 </span>
               </div>
-              <p className="text-[11px] text-[#A1A1AA] truncate mt-0.5 max-w-md">
+              <p
+                title={defaultSuggestion.fullAddress || defaultSuggestion.street}
+                className="text-[11px] text-[#A1A1AA] truncate mt-0.5 max-w-full"
+              >
                 {defaultSuggestion.fullAddress || defaultSuggestion.street}
               </p>
             </div>
@@ -356,26 +358,26 @@ export function UniversalLocationPicker({
                 onChange({ ...defaultSuggestion });
               }
             }}
-            className="bg-[#1A1B1E] hover:bg-[#F97316] text-xs font-semibold text-[#FDBA74] hover:text-white border border-[#2A2B30] hover:border-[#F97316] rounded-xl px-3.5 py-2 transition cursor-pointer self-start sm:self-auto"
+            className="bg-[#1A1B1E] hover:bg-[#F97316] text-xs font-semibold text-[#FDBA74] hover:text-white border border-[#2A2B30] hover:border-[#F97316] rounded-xl px-3.5 py-2 transition cursor-pointer self-start sm:self-auto shrink-0 max-w-full"
           >
-            Use {defaultSuggestionLabel}
+            <span className="truncate">Use {defaultSuggestionLabel}</span>
           </Button>
         </div>
       )}
 
       {/* 3-WAY SELECTOR TABS */}
-      <div className="grid grid-cols-3 gap-2 bg-[#111214] p-1.5 rounded-2xl border border-[#2A2B30]">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-[#111214] p-1.5 rounded-2xl border border-[#2A2B30]">
         <button
           type="button"
           onClick={() => setActiveTab("search")}
-          className={`py-2.5 px-3 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+          className={`py-2.5 px-3 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer min-w-0 ${
             activeTab === "search"
               ? "bg-[#F97316] text-white shadow-[0_0_15px_rgba(249,115,22,0.35)]"
               : "text-[#A1A1AA] hover:text-white hover:bg-[#1A1B1E]"
           }`}
         >
-          <Search className="h-3.5 w-3.5" />
-          <span>1. Search Address</span>
+          <Search className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">1. Search Address</span>
         </button>
 
         <button
@@ -384,27 +386,27 @@ export function UniversalLocationPicker({
             setActiveTab("gps");
             handleUseCurrentGps();
           }}
-          className={`py-2.5 px-3 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+          className={`py-2.5 px-3 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer min-w-0 ${
             activeTab === "gps"
               ? "bg-[#F97316] text-white shadow-[0_0_15px_rgba(249,115,22,0.35)]"
               : "text-[#A1A1AA] hover:text-white hover:bg-[#1A1B1E]"
           }`}
         >
-          <Navigation className={`h-3.5 w-3.5 ${isGpsLoading ? "animate-spin" : ""}`} />
-          <span>2. Current GPS</span>
+          <Navigation className={`h-3.5 w-3.5 shrink-0 ${isGpsLoading ? "animate-spin" : ""}`} />
+          <span className="truncate">2. Current GPS</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab("map")}
-          className={`py-2.5 px-3 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+          className={`py-2.5 px-3 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer min-w-0 ${
             activeTab === "map"
               ? "bg-[#F97316] text-white shadow-[0_0_15px_rgba(249,115,22,0.35)]"
               : "text-[#A1A1AA] hover:text-white hover:bg-[#1A1B1E]"
           }`}
         >
-          <MapPin className="h-3.5 w-3.5" />
-          <span>3. Pick on Map</span>
+          <MapPin className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">3. Pick on Map</span>
         </button>
       </div>
 
@@ -434,11 +436,17 @@ export function UniversalLocationPicker({
                   className="p-3 hover:bg-[#1A1B1E] flex items-start gap-2.5 cursor-pointer transition"
                 >
                   <MapPin className="h-3.5 w-3.5 text-[#F97316] shrink-0 mt-0.5" />
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-white leading-tight">
+                  <div className="min-w-0 flex-1">
+                    <p
+                      title={item.display_name?.split(",")[0]}
+                      className="text-xs font-semibold text-white leading-tight truncate"
+                    >
                       {item.display_name?.split(",")[0]}
                     </p>
-                    <p className="text-[11px] text-[#A1A1AA] truncate mt-0.5">
+                    <p
+                      title={item.display_name}
+                      className="text-[11px] text-[#A1A1AA] truncate mt-0.5"
+                    >
                       {item.display_name}
                     </p>
                   </div>
@@ -451,10 +459,10 @@ export function UniversalLocationPicker({
 
       {/* Tab 2: GPS Status & Action */}
       {activeTab === "gps" && (
-        <div className="rounded-2xl border border-[#2A2B30] bg-[#111214] p-4 flex items-center justify-between gap-3">
-          <div>
+        <div className="rounded-2xl border border-[#2A2B30] bg-[#111214] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
+          <div className="min-w-0 flex-1">
             <p className="text-xs font-semibold text-white">Browser Geolocation (GPS)</p>
-            <p className="text-[11px] text-[#A1A1AA] mt-0.5">
+            <p className="text-[11px] text-[#A1A1AA] mt-0.5 break-words">
               {gpsMessage || "Requesting high-accuracy GPS coordinates from your device..."}
             </p>
           </div>
@@ -464,7 +472,7 @@ export function UniversalLocationPicker({
             size="sm"
             disabled={isGpsLoading}
             onClick={handleUseCurrentGps}
-            className="border-[#2A2B30] bg-[#1A1B1E] hover:bg-[#2A2B30] text-xs text-white gap-2 rounded-xl"
+            className="border-[#2A2B30] bg-[#1A1B1E] hover:bg-[#2A2B30] text-xs text-white gap-2 rounded-xl shrink-0 self-start sm:self-auto"
           >
             <RotateCcw className={`h-3.5 w-3.5 text-[#F97316] ${isGpsLoading ? "animate-spin" : ""}`} />
             <span>Re-locate</span>
@@ -474,13 +482,13 @@ export function UniversalLocationPicker({
 
       {/* Tab 3: Interactive Leaflet Pin Drop Map */}
       {activeTab === "map" && (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-[#A1A1AA] flex items-center gap-1.5">
-              <Compass className="h-3.5 w-3.5 text-[#F97316]" />
-              <span>Click or drag pin to fine-tune location:</span>
+        <div className="space-y-2 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-[#A1A1AA] flex items-center gap-1.5 min-w-0">
+              <Compass className="h-3.5 w-3.5 text-[#F97316] shrink-0" />
+              <span className="break-words">Click or drag pin to fine-tune location:</span>
             </span>
-            <span className="font-mono text-[11px] text-[#FDBA74]">
+            <span className="font-mono text-[11px] text-[#FDBA74] shrink-0">
               {value.latitude ? `${value.latitude.toFixed(4)}, ${value.longitude?.toFixed(4)}` : "No pin placed"}
             </span>
           </div>
@@ -573,25 +581,25 @@ export function UniversalLocationPicker({
 
       {/* Confirmed Address Preview */}
       {value.fullAddress && (
-        <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/5 p-3.5 text-xs text-[#F4F4F5]">
+        <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/5 p-3.5 text-xs text-[#F4F4F5] min-w-0">
           <div className="flex items-center gap-2 mb-1 text-emerald-400 font-semibold font-mono text-[11px]">
-            <Check className="h-3.5 w-3.5" />
+            <Check className="h-3.5 w-3.5 shrink-0" />
             <span>CONFIRMED LOCATION DESTINATION</span>
           </div>
-          <p className="text-white leading-relaxed pl-5 font-medium">{value.fullAddress}</p>
+          <p className="text-white leading-relaxed pl-5 font-medium break-words">{value.fullAddress}</p>
         </div>
       )}
 
       {/* Optional: Save as Default/Home Address checkbox */}
       {showSaveAsHome && (
-        <label className="flex items-center gap-2.5 text-xs font-semibold text-[#A1A1AA] hover:text-white cursor-pointer select-none pt-1">
+        <label className="flex items-start sm:items-center gap-2.5 text-xs font-semibold text-[#A1A1AA] hover:text-white cursor-pointer select-none pt-1 min-w-0">
           <input
             type="checkbox"
             checked={saveAsHomeChecked}
             onChange={(e) => onSaveAsHomeChange && onSaveAsHomeChange(e.target.checked)}
-            className="rounded-lg border-[#2A2B30] bg-[#111214] text-[#F97316] focus:ring-[#F97316] h-4 w-4 cursor-pointer accent-[#F97316]"
+            className="rounded-lg border-[#2A2B30] bg-[#111214] text-[#F97316] focus:ring-[#F97316] h-4 w-4 shrink-0 mt-0.5 sm:mt-0 cursor-pointer accent-[#F97316]"
           />
-          <span>Save this address as my Home Address for faster future checkout</span>
+          <span className="break-words min-w-0">Save this address as my Home Address for faster future checkout</span>
         </label>
       )}
     </div>

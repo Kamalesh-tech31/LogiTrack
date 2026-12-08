@@ -11,6 +11,7 @@ exports.getAnalytics = async (req, res, next) => {
     }
 
     const ownerObjectId = new mongoose.Types.ObjectId(ownerId);
+    const activeOrderStatusFilter = { $nin: ["cancelled", "failed", "returned"] };
 
     const revenueAgg = await Order.aggregate([
       { $unwind: "$items" },
@@ -26,7 +27,7 @@ exports.getAnalytics = async (req, res, next) => {
       {
         $match: {
           "product.ownerId": ownerObjectId,
-          status: { $in: ["processing", "shipped", "delivered"] },
+          status: activeOrderStatusFilter,
         },
       },
       {
@@ -66,6 +67,7 @@ exports.getAnalytics = async (req, res, next) => {
       {
         $match: {
           "product.ownerId": ownerObjectId,
+          status: activeOrderStatusFilter,
           createdAt: { $gte: last30Start },
         },
       },
@@ -100,6 +102,7 @@ exports.getAnalytics = async (req, res, next) => {
       {
         $match: {
           "product.ownerId": ownerObjectId,
+          status: activeOrderStatusFilter,
           createdAt: { $gte: prev30Start, $lt: last30Start },
         },
       },
@@ -226,7 +229,7 @@ exports.getAnalytics = async (req, res, next) => {
 
     // Count product stock categories for owner
     const productCountsAgg = await Product.aggregate([
-      { $match: { ownerId: ownerObjectId } },
+      { $match: { ownerId: ownerObjectId, isActive: true } },
       {
         $group: {
           _id: null,

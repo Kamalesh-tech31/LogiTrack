@@ -3,20 +3,16 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
-import { Search, Plus, Trash2, Package, AlertCircle } from "lucide-react";
-import { fetchOwnerProducts, deleteOwnerProduct } from "@/lib/api";
+import Link from "next/link";
+import { Search, Plus, Pencil, Trash2, Package, AlertCircle } from "lucide-react";
+import {
+  fetchOwnerProducts,
+  deleteOwnerProduct,
+  type OwnerProductRecord,
+} from "@/lib/api";
 
 const DEFAULT_IMAGE =
   "https://images.unsplash.com/photo-1580894908361-967195033215";
-
-interface ApiProduct {
-  _id: string;
-  name: string;
-  sku?: string;
-  price?: number | string;
-  stock?: number;
-  images?: string[];
-}
 
 interface ProductView {
   _id: string;
@@ -43,11 +39,15 @@ export default function ProductsPage() {
       try {
         const products = await fetchOwnerProducts();
 
-        const mapped: ProductView[] = (products as ApiProduct[]).map((p) => {
+        const mapped: ProductView[] = (products as OwnerProductRecord[]).map((p) => {
           const stock =
             typeof p.stock === "number" ? p.stock : Number(p.stock) || 0;
+          const minStock =
+            typeof p.minStock === "number" && Number.isFinite(p.minStock)
+              ? p.minStock
+              : 5;
           const status =
-            stock <= 0 ? "Out of Stock" : stock <= 5 ? "Low Stock" : "In Stock";
+            stock <= 0 ? "Out of Stock" : stock <= minStock ? "Low Stock" : "In Stock";
           const rawPrice = p.price ?? 0;
           const priceString =
             typeof rawPrice === "number" ? `₹${rawPrice}` : String(rawPrice);
@@ -68,14 +68,14 @@ export default function ProductsPage() {
         });
 
         setItems(mapped);
-      } catch (err: any) {
-        setError(err?.message ?? "Unable to load products");
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : "Unable to load products");
       } finally {
         setLoading(false);
       }
     }
 
-    load();
+    void load();
   }, []);
 
   const filtered = useMemo(() => {
@@ -93,8 +93,8 @@ export default function ProductsPage() {
     try {
       await deleteOwnerProduct(id);
       setItems((prev) => prev.filter((p) => p._id !== id));
-    } catch (err: any) {
-      alert(err?.message ?? "Failed to delete product");
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : "Failed to delete product");
     }
   }
 
@@ -102,7 +102,7 @@ export default function ProductsPage() {
     <div className="space-y-8 max-w-7xl mx-auto">
       {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
+        <div className="min-w-0">
           <p className="text-[11px] font-mono font-semibold uppercase tracking-[0.25em] text-[#A1A1AA]">
             Catalog Management
           </p>
@@ -116,7 +116,7 @@ export default function ProductsPage() {
 
         <button
           onClick={() => router.push("/owner/products/add")}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] text-xs font-bold text-white transition shadow-[0_0_12px_rgba(249,115,22,0.3)] cursor-pointer self-start sm:self-auto"
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] text-xs font-bold text-white transition shadow-[0_0_12px_rgba(249,115,22,0.3)] cursor-pointer self-start sm:self-auto shrink-0 whitespace-nowrap"
         >
           <Plus size={15} />
           <span>Add Product</span>
@@ -126,7 +126,7 @@ export default function ProductsPage() {
       {/* Search Bar Container */}
       <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-6 shadow-sm space-y-4">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between pb-4 border-b border-[#2A2B30]/60">
-          <div className="relative max-w-md flex-1">
+          <div className="relative max-w-md flex-1 min-w-0">
             <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#A1A1AA]" />
             <input
               type="text"
@@ -137,7 +137,7 @@ export default function ProductsPage() {
             />
           </div>
 
-          <p className="text-xs text-[#A1A1AA] font-mono">
+          <p className="text-xs text-[#A1A1AA] font-mono shrink-0">
             Showing <span className="text-white font-bold">{filtered.length}</span> products
           </p>
         </div>
@@ -150,7 +150,7 @@ export default function ProductsPage() {
           <div className="flex flex-col items-center justify-center py-16 text-center space-y-2">
             <AlertCircle size={24} className="text-red-400" />
             <p className="text-sm font-bold text-white">Unable to load products</p>
-            <p className="text-xs text-[#A1A1AA]">{error}</p>
+            <p className="text-xs text-[#A1A1AA] break-words max-w-md">{error}</p>
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -172,8 +172,8 @@ export default function ProductsPage() {
 
                   return (
                     <tr key={item._id} className="hover:bg-[#111214]/60 transition">
-                      <td className="p-3.5 pl-4">
-                        <div className="flex items-center gap-3">
+                      <td className="p-3.5 pl-4 max-w-[260px]">
+                        <div className="flex items-center gap-3 min-w-0">
                           <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-xl bg-[#111214] border border-[#2A2B30]">
                             <Image
                               src={item.image}
@@ -182,21 +182,29 @@ export default function ProductsPage() {
                               className="object-cover"
                             />
                           </div>
-                          <div>
-                            <p className="font-bold text-white text-xs">{item.name}</p>
+                          <div className="min-w-0 flex-1">
+                            <p
+                              className="font-bold text-white text-xs truncate"
+                              title={item.name}
+                            >
+                              {item.name}
+                            </p>
                           </div>
                         </div>
                       </td>
-                      <td className="p-3.5 text-[#A1A1AA] font-mono">
+                      <td
+                        className="p-3.5 text-[#A1A1AA] font-mono max-w-[160px] truncate"
+                        title={item.sku}
+                      >
                         {item.sku}
                       </td>
-                      <td className="p-3.5 font-bold text-white font-display">
+                      <td className="p-3.5 font-bold text-white font-display whitespace-nowrap">
                         {item.price}
                       </td>
-                      <td className="p-3.5 font-semibold text-white">
+                      <td className="p-3.5 font-semibold text-white whitespace-nowrap">
                         {item.stock} units
                       </td>
-                      <td className="p-3.5">
+                      <td className="p-3.5 whitespace-nowrap">
                         <span
                           className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold ${
                             isOutOfStock
@@ -218,15 +226,27 @@ export default function ProductsPage() {
                           <span>{item.status}</span>
                         </span>
                       </td>
-                      <td className="p-3.5 pr-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(item._id)}
-                          title="Delete Product"
-                          className="inline-flex items-center justify-center p-2 rounded-xl bg-[#111214] border border-[#2A2B30] text-[#A1A1AA] hover:text-red-400 hover:border-red-500/40 transition cursor-pointer"
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                      <td className="p-3.5 pr-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-2">
+                          <Link
+                            href={`/owner/products/${item._id}/edit`}
+                            title="Edit product"
+                            aria-label={`Edit ${item.name || "product"}`}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-[#111214] border border-[#2A2B30] text-[#A1A1AA] hover:text-[#FDBA74] hover:border-[#F97316]/40 transition"
+                          >
+                            <Pencil size={13} />
+                            <span className="text-[11px] font-semibold">Edit</span>
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(item._id)}
+                            title="Delete Product"
+                            aria-label={`Delete ${item.name || "product"}`}
+                            className="inline-flex items-center justify-center p-2 rounded-xl bg-[#111214] border border-[#2A2B30] text-[#A1A1AA] hover:text-red-400 hover:border-red-500/40 transition cursor-pointer"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );

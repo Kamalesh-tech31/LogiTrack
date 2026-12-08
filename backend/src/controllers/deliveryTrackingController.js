@@ -63,6 +63,7 @@ exports.getDeliveryByOrderId = async (req, res) => {
     if (!order.assignedAgent || order.status === "pending" || order.deliveryStage === "UNCLAIMED") {
       return res.status(200).json({
         isClaimed: false,
+        orderId: order.orderId,
         status: "pending",
         deliveryStage: "UNCLAIMED",
         message: "Waiting for a delivery agent to claim your order.",
@@ -190,6 +191,7 @@ exports.getDeliveryByOrderId = async (req, res) => {
     const responsePayload = {
       isClaimed: true,
       _id: `deliv_${order._id}`,
+      orderId: order.orderId,
       status: order.status,
       deliveryStage:
         order.deliveryStage ||

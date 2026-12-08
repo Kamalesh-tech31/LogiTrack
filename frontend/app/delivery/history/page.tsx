@@ -7,6 +7,7 @@ import StatsCard from "@/components/delivery/StatsCard";
 import StatusBadge from "@/components/delivery/StatusBadge";
 import type { DeliveryRecord } from "@/components/delivery/deliveryData";
 import { fetchHistory } from "@/lib/api";
+import { formatOrderCode } from "@/lib/orderCode";
 
 function formatAverageDuration(ms: number) {
   if (!ms || ms <= 0) return "--";
@@ -17,17 +18,17 @@ function formatAverageDuration(ms: number) {
   return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`;
 }
 
-function formatDisplayId(rawId: string) {
-  if (!rawId) return "#ORD";
-  if (rawId.startsWith("ORD-")) {
-    const parts = rawId.split("-");
-    const last = parts[parts.length - 1];
-    return `#${last.slice(-4)}`;
-  }
-  if (rawId.length > 8) {
-    return `#${rawId.slice(-4).toUpperCase()}`;
-  }
-  return `#${rawId}`;
+function formatCompletionTime(value?: string | null): string {
+  if (!value) return "--";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return parsed.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 export default function HistoryPage() {
@@ -119,7 +120,7 @@ export default function HistoryPage() {
   };
 
   return (
-    <div className="space-y-8 max-w-7xl mx-auto">
+    <div className="space-y-8 max-w-7xl mx-auto min-w-0">
       {/* Header */}
       <div>
         <p className="text-[11px] uppercase tracking-[0.25em] text-[#A1A1AA] font-mono">
@@ -169,7 +170,7 @@ export default function HistoryPage() {
           <p className="text-sm font-medium text-white">Loading delivery history...</p>
         </div>
       ) : error ? (
-        <div className="rounded-3xl border border-red-500/30 bg-red-500/10 p-6 text-red-300">
+        <div className="rounded-3xl border border-red-500/30 bg-red-500/10 p-6 text-red-300 min-w-0 break-words">
           {error}
         </div>
       ) : history.length === 0 ? (
@@ -199,40 +200,50 @@ export default function HistoryPage() {
 
               <tbody className="divide-y divide-[#2A2B30]/60">
                 {history.map((delivery) => {
-                  const rawId = delivery.id;
-                  const displayId = formatDisplayId(rawId);
-                  const isCopied = copiedId === rawId;
+                  const fullId = delivery.orderId || delivery.id;
+                  const displayId = formatOrderCode(delivery.orderId, delivery.id);
+                  const isCopied = copiedId === fullId;
+                  const destinationText = delivery.city || delivery.address || "--";
 
                   return (
                     <tr
                       key={delivery.id}
                       className="hover:bg-[#111214]/60 transition-colors"
                     >
-                      <td className="p-4 pl-6 font-mono text-white">
+                      <td className="p-4 pl-6 font-mono text-white whitespace-nowrap">
                         <button
                           type="button"
-                          onClick={() => handleCopyId(rawId)}
-                          title={`Copy full ID: ${rawId}`}
-                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-[#111214] border border-[#2A2B30] text-[11px] font-mono text-[#A1A1AA] hover:text-[#F97316] hover:border-[#F97316]/40 transition cursor-pointer"
+                          onClick={() => handleCopyId(fullId)}
+                          title={`Copy full ID: ${fullId}`}
+                          className="shrink-0 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-[#111214] border border-[#2A2B30] text-[11px] font-mono text-[#A1A1AA] hover:text-[#F97316] hover:border-[#F97316]/40 transition cursor-pointer"
                         >
                           <span>{displayId}</span>
                           {isCopied ? <Check size={10} className="text-green-400" /> : <Copy size={10} />}
                         </button>
                       </td>
-                      <td className="p-4 font-bold text-white font-display">
+                      <td
+                        title={delivery.customer}
+                        className="p-4 font-bold text-white font-display max-w-[180px] truncate"
+                      >
                         {delivery.customer}
                       </td>
-                      <td className="p-4 text-[#A1A1AA]">
-                        {delivery.city || delivery.address || "--"}
+                      <td
+                        title={destinationText}
+                        className="p-4 text-[#A1A1AA] max-w-[240px] truncate"
+                      >
+                        {destinationText}
                       </td>
-                      <td className="p-4 text-[#FDBA74] font-medium">
+                      <td className="p-4 text-[#FDBA74] font-medium whitespace-nowrap">
                         {delivery.eta || "--"}
                       </td>
-                      <td className="p-4">
+                      <td className="p-4 whitespace-nowrap">
                         <StatusBadge status={delivery.status} />
                       </td>
-                      <td className="p-4 pr-6 text-right text-[#A1A1AA] font-mono">
-                        {delivery.lastUpdated || "--"}
+                      <td
+                        title={delivery.lastUpdated || undefined}
+                        className="p-4 pr-6 text-right text-[#A1A1AA] font-mono whitespace-nowrap"
+                      >
+                        {formatCompletionTime(delivery.lastUpdated)}
                       </td>
                     </tr>
                   );

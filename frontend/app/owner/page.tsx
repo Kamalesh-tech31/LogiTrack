@@ -11,167 +11,140 @@ import {
   fetchOwnerInventory,
   fetchOwnerDeliveries,
   fetchOwnerDeliveryAgents,
+  type OwnerProductRecord,
+  type OwnerOrderRecord,
+  type InventoryProduct,
+  type OwnerAnalyticsData,
+  type OwnerDeliveryRecord,
+  type OwnerDeliveryAgentRecord,
 } from "@/lib/api";
+import { formatOrderCode } from "@/lib/orderCode";
 
-interface Product {
+interface FleetAgentDisplay {
   _id: string;
   name: string;
-  sku?: string;
-  price?: number;
-  stock?: number;
-  minStock?: number;
-  images?: string[];
-}
-
-interface OrderItem {
-  product?: Product;
-  quantity: number;
-  price: number;
-}
-
-interface Order {
-  _id: string;
-  orderId: string;
-  customerName: string;
-  items: OrderItem[];
-  totalPrice: number;
-  status: string;
-  createdAt?: string;
-}
-
-interface InventoryProduct {
-  _id: string;
-  name: string;
-  category?: string;
-  stock: number;
-  minStock: number;
-}
-
-interface Analytics {
-  totalRevenue: number;
-  totalOrders: number;
-  salesGrowthPercent: number;
-  lowStockCount: number;
-  last30Revenue: number;
-  prev30Revenue: number;
-}
-
-interface DeliveryAgent {
-  _id: string;
-  name: string;
-  contact: string;
-  isAvailable: boolean;
-  vehicle?: string;
-}
-
-interface Tracking {
-  status: string;
-  location?: string;
-  message?: string;
-  timestamp?: string;
-}
-
-interface Delivery {
-  _id: string;
-  order: Order;
-  agent?: DeliveryAgent | null;
-  status:
-    | "pending"
-    | "assigned"
-    | "in_transit"
-    | "delivered"
-    | "failed"
-    | string;
-  tracking: Tracking[];
-  estimatedDelivery?: string;
-}
-
-function formatDisplayId(rawId: string | null | undefined) {
-  if (!rawId) return "--";
-  if (rawId.startsWith("ORD-")) {
-    const parts = rawId.split("-");
-    const last = parts[parts.length - 1];
-    return `#${last.slice(-4)}`;
-  }
-  if (rawId.length > 8) {
-    return `#${rawId.slice(-4).toUpperCase()}`;
-  }
-  return `#${rawId}`;
+  contact?: string | null;
 }
 
 export default function OwnerDashboard() {
-  const [products, setProducts] = useState<Product[]>([]);
-  const [orders, setOrders] = useState<Order[]>([]);
+  const [products, setProducts] = useState<OwnerProductRecord[]>([]);
+  const [orders, setOrders] = useState<OwnerOrderRecord[]>([]);
   const [inventory, setInventory] = useState<InventoryProduct[]>([]);
-  const [analytics, setAnalytics] = useState<Analytics | null>(null);
-  const [deliveries, setDeliveries] = useState<Delivery[]>([]);
-  const [deliveryAgents, setDeliveryAgents] = useState<DeliveryAgent[]>([]);
+  const [analytics, setAnalytics] = useState<OwnerAnalyticsData | null>(null);
+  const [deliveries, setDeliveries] = useState<OwnerDeliveryRecord[]>([]);
+  const [deliveryAgents, setDeliveryAgents] = useState<OwnerDeliveryAgentRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   useEffect(() => {
-    async function loadAll() {
-      setLoading(true);
-      setError(null);
+    let isMounted = true;
+    let isFetching = false;
+
+    async function loadAll(showLoading = true) {
+      if (isFetching) return;
+      isFetching = true;
+      if (showLoading) {
+        setLoading(true);
+        setError(null);
+      }
 
       try {
-        const products = await fetchOwnerProducts();
-        const businessOrders = await fetchOwnerOrders();
-        const inventoryData = await fetchOwnerInventory();
-        const analyticsData = await fetchAnalytics();
-        const activeDeliveries = await fetchOwnerDeliveries({ owner: true });
-        const completedList = await fetchOwnerDeliveries({
-          owner: true,
-          status: "completed",
-        });
-        const deliveredList = await fetchOwnerDeliveries({
-          owner: true,
-          status: "delivered",
-        });
+        const [
+          productsData,
+          businessOrders,
+          inventoryData,
+          analyticsData,
+          activeDeliveries,
+          completedList,
+          deliveredList,
+          deliveryAgentsData,
+        ] = await Promise.all([
+          fetchOwnerProducts(),
+          fetchOwnerOrders(),
+          fetchOwnerInventory(),
+          fetchAnalytics(),
+          fetchOwnerDeliveries({ owner: true }),
+          fetchOwnerDeliveries({ owner: true, status: "completed" }),
+          fetchOwnerDeliveries({ owner: true, status: "delivered" }),
+          fetchOwnerDeliveryAgents(),
+        ]);
 
-        const merged = [
+        if (!isMounted) return;
+
+        const merged: OwnerDeliveryRecord[] = [
           ...(Array.isArray(activeDeliveries) ? activeDeliveries : []),
           ...(Array.isArray(completedList) ? completedList : []),
           ...(Array.isArray(deliveredList) ? deliveredList : []),
         ];
-        const map = new Map();
-        merged.forEach((m: any) => {
+        const map = new Map<string, OwnerDeliveryRecord>();
+        merged.forEach((m) => {
           if (m && m.id) map.set(m.id, m);
         });
-        const deliveriesData = Array.from(map.values());
-        const deliveryAgentsData = await fetchOwnerDeliveryAgents();
 
-        setProducts(Array.isArray(products) ? products : []);
+        setProducts(Array.isArray(productsData) ? productsData : []);
         setOrders(Array.isArray(businessOrders) ? businessOrders : []);
         setInventory(Array.isArray(inventoryData) ? inventoryData : []);
         setAnalytics(analyticsData ?? null);
-        setDeliveries(Array.isArray(deliveriesData) ? deliveriesData : []);
+        setDeliveries(Array.from(map.values()));
         setDeliveryAgents(
           Array.isArray(deliveryAgentsData) ? deliveryAgentsData : [],
         );
-      } catch (err: any) {
-        setError(err?.message ?? "Failed to load dashboard data");
+      } catch (err: unknown) {
+        if (isMounted && showLoading) {
+          setError(
+            err instanceof Error ? err.message : "Failed to load dashboard data",
+          );
+        }
       } finally {
-        setLoading(false);
+        isFetching = false;
+        if (isMounted && showLoading) {
+          setLoading(false);
+        }
       }
     }
 
-    void loadAll();
+    void loadAll(true);
+
+    const handleFocus = () => {
+      void loadAll(false);
+    };
+    window.addEventListener("focus", handleFocus);
+
+    return () => {
+      isMounted = false;
+      window.removeEventListener("focus", handleFocus);
+    };
   }, []);
 
   const handleCopyId = (id: string) => {
+    if (!id) return;
     void navigator.clipboard.writeText(id);
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 2000);
   };
 
   const totalProducts = products.length;
-  const totalOrders = orders.length;
+  const validOrders = useMemo(
+    () =>
+      orders.filter(
+        (o) =>
+          !["cancelled", "failed", "returned"].includes(
+            (o.status || "").toLowerCase(),
+          ),
+      ),
+    [orders],
+  );
+  const totalOrders =
+    orders.length > 0 ? validOrders.length : (analytics?.totalOrders ?? 0);
   const revenue =
-    orders && orders.length > 0
-      ? orders.reduce((sum, o) => sum + (Number(o.totalPrice) || 0), 0)
+    orders.length > 0
+      ? validOrders.reduce((sum, o) => sum + (Number(o.totalPrice) || 0), 0)
       : (analytics?.totalRevenue ?? 0);
+  const revenueChange =
+    analytics && analytics.prev30Revenue > 0
+      ? `${analytics.salesGrowthPercent >= 0 ? "+" : ""}${analytics.salesGrowthPercent}%`
+      : undefined;
 
   const recentOrders = useMemo(() => orders.slice(0, 4), [orders]);
   const lowStockItems = useMemo(
@@ -180,33 +153,59 @@ export default function OwnerDashboard() {
   );
 
   const uniqueAgents = useMemo(() => {
-    const map = new Map<string, any>();
+    const map = new Map<string, FleetAgentDisplay>();
     deliveryAgents.forEach((agent) => {
-      if (agent && agent._id) map.set(String(agent._id), agent);
-    });
-
-    deliveries.forEach((d) => {
-      const a = d.agent || (d as any).raw?.assignedAgent;
-      if (!a) return;
-      const id = typeof a === "string" ? a : a._id || a.id;
-      if (!id) return;
-      if (map.has(String(id))) return;
-      if (typeof a === "object") {
-        map.set(String(id), a);
-      } else {
-        map.set(String(id), {
-          _id: String(id),
-          name: String(id),
-          contact: null,
-          isAvailable: false,
+      if (agent && agent._id) {
+        map.set(String(agent._id), {
+          _id: String(agent._id),
+          name: agent.name,
+          contact: agent.contact,
         });
       }
     });
 
+    deliveries.forEach((d) => {
+      if (d.agent && d.agent._id) {
+        const id = String(d.agent._id);
+        if (!map.has(id)) {
+          map.set(id, {
+            _id: id,
+            name: d.agent.name || d.agent.email || id,
+            contact: d.agent.email ?? null,
+          });
+        }
+        return;
+      }
+
+      const assigned = d.raw?.assignedAgent;
+      if (!assigned) return;
+
+      if (typeof assigned === "string") {
+        if (!map.has(assigned)) {
+          map.set(assigned, {
+            _id: assigned,
+            name: assigned,
+            contact: null,
+          });
+        }
+        return;
+      }
+
+      const id = assigned._id || assigned.id;
+      if (!id || map.has(String(id))) return;
+      map.set(String(id), {
+        _id: String(id),
+        name:
+          assigned.fullName ||
+          assigned.name ||
+          assigned.email ||
+          String(id),
+        contact: assigned.email ?? null,
+      });
+    });
+
     return Array.from(map.values());
   }, [deliveryAgents, deliveries]);
-
-  const activeAgentsCount = uniqueAgents.filter((a) => a.isAvailable !== false).length;
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto">
@@ -223,33 +222,36 @@ export default function OwnerDashboard() {
         </p>
       </div>
 
+      {error && (
+        <div className="rounded-3xl border border-red-500/30 bg-red-500/10 p-4 text-xs text-red-300 break-words">
+          {error}
+        </div>
+      )}
+
       {/* 4 Core KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
         <DashboardCard
           title="Total Revenue"
           value={`₹${Number(revenue).toLocaleString()}`}
-          change="+12.5%"
+          change={revenueChange}
           icon={<Coins size={20} />}
         />
 
         <DashboardCard
           title="Total Orders"
           value={String(totalOrders)}
-          change="+8.2%"
           icon={<ShoppingCart size={20} />}
         />
 
         <DashboardCard
           title="Active Products"
           value={String(totalProducts)}
-          change="+4.1%"
           icon={<Package size={20} />}
         />
 
         <DashboardCard
           title="Registered Fleet"
           value={String(uniqueAgents.length)}
-          change={`${activeAgentsCount} Online`}
           icon={<Users size={20} />}
         />
       </div>
@@ -257,18 +259,20 @@ export default function OwnerDashboard() {
       {/* Primary Row: Recent Orders (2/3) + Low Stock Alerts (1/3) */}
       <section className="grid gap-6 xl:grid-cols-3">
         {/* Recent Orders Table */}
-        <div className="xl:col-span-2 rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-6 shadow-sm flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between pb-4 border-b border-[#2A2B30]/60">
-              <div>
-                <h2 className="text-lg font-bold text-white font-display">Recent Orders</h2>
-                <p className="text-xs text-[#A1A1AA] mt-0.5">
+        <div className="xl:col-span-2 min-w-0 rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-6 shadow-sm flex flex-col justify-between">
+          <div className="min-w-0">
+            <div className="flex items-center justify-between gap-3 pb-4 border-b border-[#2A2B30]/60">
+              <div className="min-w-0">
+                <h2 className="text-lg font-bold text-white font-display truncate">
+                  Recent Orders
+                </h2>
+                <p className="text-xs text-[#A1A1AA] mt-0.5 truncate">
                   Latest customer dispatches and transaction statuses
                 </p>
               </div>
               <Link
                 href="/owner/orders"
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#F97316] hover:text-[#EA580C] transition group"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#F97316] hover:text-[#EA580C] transition group shrink-0 whitespace-nowrap"
               >
                 <span>View All Orders</span>
                 <ArrowRight size={13} className="group-hover:translate-x-0.5 transition-transform" />
@@ -288,40 +292,71 @@ export default function OwnerDashboard() {
                 <tbody className="divide-y divide-[#2A2B30]/60">
                   {recentOrders.map((order) => {
                     const rawId = order.orderId || order._id;
-                    const displayId = formatDisplayId(rawId);
-                    const isCopied = copiedId === rawId;
+                    const displayId = formatOrderCode(order.orderId, order._id);
+                    const isCopied = Boolean(rawId) && copiedId === rawId;
                     const rawStatus = (order.status || "pending").toLowerCase();
-                    const isDelivered = rawStatus === "delivered" || rawStatus === "completed";
+                    const isDelivered =
+                      rawStatus === "delivered" || rawStatus === "completed";
+                    const isInTransit =
+                      rawStatus === "shipped" ||
+                      rawStatus === "out-for-delivery";
+                    const isFailedOrCancelled =
+                      rawStatus === "cancelled" ||
+                      rawStatus === "failed" ||
+                      rawStatus === "returned";
 
                     return (
                       <tr key={order._id} className="hover:bg-[#111214]/60 transition">
-                        <td className="p-3 pl-4">
+                        <td className="p-3 pl-4 whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => handleCopyId(rawId)}
-                            title={`Copy full ID: ${rawId}`}
+                            title={
+                              rawId
+                                ? `${displayId} — Copy full ID: ${rawId}`
+                                : displayId
+                            }
                             className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-[#111214] border border-[#2A2B30] text-[11px] font-mono text-[#A1A1AA] hover:text-[#F97316] hover:border-[#F97316]/40 transition cursor-pointer"
                           >
                             <span>{displayId}</span>
                             {isCopied ? <Check size={10} className="text-green-400" /> : <Copy size={10} />}
                           </button>
                         </td>
-                        <td className="p-3 font-semibold text-white">
+                        <td
+                          className="p-3 font-semibold text-white max-w-[180px] truncate"
+                          title={order.customerName || "Customer"}
+                        >
                           {order.customerName || "Customer"}
                         </td>
-                        <td className="p-3">
+                        <td className="p-3 whitespace-nowrap">
                           <span
                             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium ${
                               isDelivered
                                 ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
-                                : "bg-amber-500/10 text-amber-400 border border-amber-500/30"
+                                : isInTransit
+                                  ? "bg-blue-500/10 text-blue-400 border border-blue-500/30"
+                                  : isFailedOrCancelled
+                                    ? "bg-red-500/10 text-red-400 border border-red-500/30"
+                                    : "bg-amber-500/10 text-amber-400 border border-amber-500/30"
                             }`}
                           >
-                            <span className={`w-1.5 h-1.5 rounded-full ${isDelivered ? "bg-emerald-400" : "bg-amber-400 animate-pulse"}`} />
-                            <span className="capitalize">{rawStatus}</span>
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                isDelivered
+                                  ? "bg-emerald-400"
+                                  : isInTransit
+                                    ? "bg-blue-400"
+                                    : isFailedOrCancelled
+                                      ? "bg-red-400"
+                                      : "bg-amber-400 animate-pulse"
+                              }`}
+                            />
+                            <span className="capitalize">
+                              {rawStatus.replace(/-/g, " ")}
+                            </span>
                           </span>
                         </td>
-                        <td className="p-3 pr-4 text-right font-extrabold text-white font-display">
+                        <td className="p-3 pr-4 text-right font-extrabold text-white font-display whitespace-nowrap">
                           ₹{Number(order.totalPrice || 0).toLocaleString()}
                         </td>
                       </tr>
@@ -340,14 +375,16 @@ export default function OwnerDashboard() {
         </div>
 
         {/* Low Stock Alerts Card */}
-        <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-6 shadow-sm flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between pb-4 border-b border-[#2A2B30]/60">
-              <div className="flex items-center gap-2">
-                <AlertTriangle size={17} className="text-amber-400" />
-                <h2 className="text-lg font-bold text-white font-display">Stock Warnings</h2>
+        <div className="min-w-0 rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-6 shadow-sm flex flex-col justify-between">
+          <div className="min-w-0">
+            <div className="flex items-center justify-between gap-2 pb-4 border-b border-[#2A2B30]/60">
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertTriangle size={17} className="text-amber-400 shrink-0" />
+                <h2 className="text-lg font-bold text-white font-display truncate">
+                  Stock Warnings
+                </h2>
               </div>
-              <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/30">
+              <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/30 shrink-0">
                 {lowStockItems.length} SKUs
               </span>
             </div>
@@ -357,15 +394,20 @@ export default function OwnerDashboard() {
                 lowStockItems.slice(0, 4).map((item) => (
                   <div
                     key={item._id}
-                    className="rounded-2xl border border-red-500/30 bg-red-500/5 p-3.5 flex items-center justify-between"
+                    className="rounded-2xl border border-red-500/30 bg-red-500/5 p-3.5 flex items-center justify-between gap-3"
                   >
-                    <div>
-                      <p className="text-xs font-bold text-white truncate max-w-[140px] sm:max-w-[180px]">{item.name}</p>
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className="text-xs font-bold text-white truncate"
+                        title={item.name}
+                      >
+                        {item.name}
+                      </p>
                       <p className="text-[10px] text-[#A1A1AA] mt-0.5">
                         Stock: <span className="text-red-400 font-bold">{item.stock}</span> / Min: {item.minStock}
                       </p>
                     </div>
-                    <span className="text-[10px] font-mono uppercase font-bold text-red-400 bg-red-500/10 px-2 py-0.5 rounded-md border border-red-500/30">
+                    <span className="text-[10px] font-mono uppercase font-bold text-red-400 bg-red-500/10 px-2 py-0.5 rounded-md border border-red-500/30 shrink-0">
                       Reorder
                     </span>
                   </div>
@@ -393,23 +435,25 @@ export default function OwnerDashboard() {
       {/* Secondary Row: Condensed Fleet Agents Summary */}
       <section className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-6 shadow-sm space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pb-4 border-b border-[#2A2B30]/60">
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <UserCheck size={17} className="text-[#F97316]" />
-              <h2 className="text-lg font-bold text-white font-display">Delivery Fleet Summary</h2>
+              <UserCheck size={17} className="text-[#F97316] shrink-0" />
+              <h2 className="text-lg font-bold text-white font-display truncate">
+                Delivery Fleet Summary
+              </h2>
             </div>
-            <p className="text-xs text-[#A1A1AA] mt-0.5">
-              Available drivers and active dispatch readiness
+            <p className="text-xs text-[#A1A1AA] mt-0.5 truncate">
+              Registered drivers and fleet directory
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 shrink-0">
             <span className="text-xs text-[#A1A1AA] font-mono">
-              <span className="text-white font-bold">{uniqueAgents.length}</span> Registered • <span className="text-emerald-400 font-bold">{activeAgentsCount}</span> Available
+              <span className="text-white font-bold">{uniqueAgents.length}</span> Registered
             </span>
             <Link
               href="/owner/delivery"
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#111214] border border-[#2A2B30] text-xs font-semibold text-[#FDBA74] hover:border-[#F97316]/50 transition group"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#111214] border border-[#2A2B30] text-xs font-semibold text-[#FDBA74] hover:border-[#F97316]/50 transition group whitespace-nowrap"
             >
               <span>View Full Fleet</span>
               <ArrowRight size={12} className="group-hover:translate-x-0.5 transition-transform" />
@@ -422,22 +466,27 @@ export default function OwnerDashboard() {
           {uniqueAgents.slice(0, 6).map((agent) => (
             <div
               key={agent._id}
-              className="rounded-2xl border border-[#2A2B30] bg-[#111214] p-3.5 flex items-center justify-between hover:border-[#2A2B30]/90 transition"
+              className="rounded-2xl border border-[#2A2B30] bg-[#111214] p-3.5 flex items-center justify-between gap-3 hover:border-[#2A2B30]/90 transition min-w-0"
             >
-              <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F97316]/10 border border-[#F97316]/30 text-[#F97316] font-bold text-xs">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F97316]/10 border border-[#F97316]/30 text-[#F97316] font-bold text-xs">
                   {agent.name ? agent.name[0].toUpperCase() : "A"}
                 </div>
-                <div>
-                  <p className="font-bold text-white text-xs truncate max-w-[130px]">{agent.name}</p>
-                  <p className="text-[10px] text-[#A1A1AA] mt-0.5 font-mono">{agent.contact || "Assigned Driver"}</p>
+                <div className="min-w-0 flex-1">
+                  <p
+                    className="font-bold text-white text-xs truncate"
+                    title={agent.name}
+                  >
+                    {agent.name}
+                  </p>
+                  <p
+                    className="text-[10px] text-[#A1A1AA] mt-0.5 font-mono truncate"
+                    title={agent.contact || "Assigned Driver"}
+                  >
+                    {agent.contact || "Assigned Driver"}
+                  </p>
                 </div>
               </div>
-
-              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-2 py-0.5 rounded-full">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                <span>Ready</span>
-              </span>
             </div>
           ))}
 
