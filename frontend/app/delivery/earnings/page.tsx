@@ -198,12 +198,6 @@ export default function EarningsPage() {
                   </div>
                 )}
               </div>
-
-              <div className="mt-6 pt-4 border-t border-[#2A2B30]/60 text-right">
-                <span className="text-[11px] text-[#A1A1AA]">
-                  Payouts reconciled daily at 23:59 UTC
-                </span>
-              </div>
             </div>
           </div>
         </>

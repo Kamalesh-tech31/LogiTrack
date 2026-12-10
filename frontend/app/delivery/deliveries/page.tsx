@@ -4,12 +4,7 @@ import { useEffect, useState, useMemo } from "react";
 import toast from "react-hot-toast";
 import {
   Package,
-  Truck,
-  Check,
-  AlertCircle,
-  ShieldCheck,
   RefreshCw,
-  Layers,
 } from "lucide-react";
 
 import type { DeliveryRecord } from "@/components/delivery/deliveryData";
@@ -18,8 +13,6 @@ import {
   claimDelivery,
   requestDeliveryOtp,
   verifyCustomerDeliveryOtp,
-  acceptDelivery,
-  addOrderToBatch,
   updateDeliveryStatus,
   reachedPickupWarehouse,
   reachedCustomerLocation,
@@ -80,22 +73,32 @@ export default function DeliveriesPage() {
     return false;
   };
 
+  const terminalDeliveryStatuses = new Set([
+    "delivered",
+    "completed",
+    "cancelled",
+    "failed",
+    "failed-attempt",
+    "failed attempt",
+    "returned",
+  ]);
+  const isTerminalDelivery = (status?: string | null) =>
+    terminalDeliveryStatuses.has((status || "").toLowerCase());
+
   // Split into Available (unassigned) vs My Deliveries (assigned to current agent)
   const availableDeliveries = deliveries.filter(
     (d) =>
       (d.isClaimable || (!d.agent && !d.raw?.assignedAgent && !d.isClaimed)) &&
       !d.isMyDelivery &&
       !isAssignedToCurrentUser(d) &&
-      d.status !== "delivered" &&
-      d.status !== "completed",
+      !isTerminalDelivery(d.status),
   );
 
   const myDeliveries = deliveries.filter(
     (d) =>
       (d.isMyDelivery || isAssignedToCurrentUser(d)) &&
       !d.isClaimable &&
-      d.status !== "delivered" &&
-      d.status !== "completed",
+      !isTerminalDelivery(d.status),
   );
 
   // Group myDeliveries into Bulk Batches (multiple orders with same batchId) vs Individual Deliveries
@@ -217,25 +220,6 @@ export default function DeliveriesPage() {
       await loadDeliveries();
     } catch (err: any) {
       toast.error(err?.message || "Invalid verification OTP.");
-      throw err;
-    }
-  };
-
-  const handleAccept = async (id: string) => {
-    try {
-      const response: any = await acceptDelivery(id);
-      if (response?.batchable) {
-        if (window.confirm(response.message || "Order is nearby. Add to batch?")) {
-          const batchRes = await addOrderToBatch(id);
-          toast.success(batchRes.message || "Added to batch!");
-          await loadDeliveries();
-        }
-        return;
-      }
-      toast.success("Delivery accepted! Status updated to Shipped.");
-      await loadDeliveries();
-    } catch (err: any) {
-      toast.error(err?.message || "Unable to accept delivery.");
       throw err;
     }
   };
@@ -402,7 +386,6 @@ export default function DeliveriesPage() {
                     onReachedCustomer={handleReachedCustomer}
                     onRequestOtp={handleRequestOtp}
                     onVerifyOtp={handleVerifyOtp}
-                    onAccept={handleAccept}
                     onStatusUpdate={handleStatusUpdate}
                   />
                 ))}
@@ -462,7 +445,6 @@ export default function DeliveriesPage() {
               onReachedCustomer={handleReachedCustomer}
               onRequestOtp={handleRequestOtp}
               onVerifyOtp={handleVerifyOtp}
-              onAccept={handleAccept}
               onStatusUpdate={handleStatusUpdate}
             />
           ))}

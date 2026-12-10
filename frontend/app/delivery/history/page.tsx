@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { History, CheckCircle2, RotateCcw, Clock, Copy, Check } from "lucide-react";
+import { History, CheckCircle2, RotateCcw, Clock, Copy, Check, Ban } from "lucide-react";
 
 import StatsCard from "@/components/delivery/StatsCard";
 import StatusBadge from "@/components/delivery/StatusBadge";
@@ -69,17 +69,22 @@ export default function HistoryPage() {
     };
   }, []);
 
-  const completedCount = history.filter(
-    (item) => item.status === "completed" || item.status === "delivered",
-  ).length;
+  const completedDeliveries = history.filter((item) => {
+    const status = (item.status || "").toLowerCase();
+    return status === "completed" || status === "delivered";
+  });
+  const completedCount = completedDeliveries.length;
   const returnCount = history.filter(
-    (item) => item.status === "returned",
+    (item) => (item.status || "").toLowerCase() === "returned",
+  ).length;
+  const cancelledCount = history.filter(
+    (item) => (item.status || "").toLowerCase() === "cancelled",
   ).length;
 
   const averageDeliveryTime = (() => {
-    if (history.length === 0) return null;
+    if (completedDeliveries.length === 0) return null;
 
-    const durations = history
+    const durations = completedDeliveries
       .map((delivery) => {
         const raw = delivery as DeliveryRecord & {
           raw?: {
@@ -130,12 +135,12 @@ export default function HistoryPage() {
           Delivery History
         </h1>
         <p className="text-[#A1A1AA] mt-1.5 text-sm max-w-2xl leading-relaxed">
-          Comprehensive log of completed handoffs, route durations, and fulfillment records.
+          Comprehensive log of completed handoffs, returned or cancelled orders, and route durations.
         </p>
       </div>
 
       {/* Top Stat Summary */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
         <StatsCard
           title="Delivered Handoffs"
           value={String(completedCount)}
@@ -151,10 +156,17 @@ export default function HistoryPage() {
         />
 
         <StatsCard
+          title="Cancelled"
+          value={String(cancelledCount)}
+          description="Orders cancelled prior to handoff"
+          icon={Ban}
+        />
+
+        <StatsCard
           title="Average Transit Time"
           value={averageDeliveryTime ?? "--"}
           description={
-            history.length === 0
+            completedDeliveries.length === 0
               ? "Awaiting first completed delivery"
               : "Calculated from actual dispatch to delivery timestamps"
           }
@@ -194,7 +206,7 @@ export default function HistoryPage() {
                   <th className="p-4">Destination</th>
                   <th className="p-4">Transit Time</th>
                   <th className="p-4">Status</th>
-                  <th className="p-4 pr-6 text-right">Completion Time</th>
+                  <th className="p-4 pr-6 text-right">Completed / Closed</th>
                 </tr>
               </thead>
 
@@ -204,6 +216,29 @@ export default function HistoryPage() {
                   const displayId = formatOrderCode(delivery.orderId, delivery.id);
                   const isCopied = copiedId === fullId;
                   const destinationText = delivery.city || delivery.address || "--";
+                  const normalizedStatus = (delivery.status || "").toLowerCase();
+                  const isCancelled = normalizedStatus === "cancelled";
+                  const isNonCompletedTerminal =
+                    isCancelled ||
+                    normalizedStatus === "failed" ||
+                    normalizedStatus === "failed-attempt" ||
+                    normalizedStatus === "failed attempt" ||
+                    normalizedStatus === "returned";
+                  const rawRecord = delivery.raw as
+                    | {
+                        cancelledAt?: string | null;
+                        cancellationReason?: string | null;
+                      }
+                    | undefined;
+                  const cancelledAtValue =
+                    delivery.cancelledAt ?? rawRecord?.cancelledAt ?? null;
+                  const cancellationReason =
+                    delivery.cancellationReason ??
+                    rawRecord?.cancellationReason ??
+                    null;
+                  const timestampValue = isCancelled
+                    ? cancelledAtValue || delivery.lastUpdated
+                    : delivery.lastUpdated;
 
                   return (
                     <tr
@@ -234,16 +269,36 @@ export default function HistoryPage() {
                         {destinationText}
                       </td>
                       <td className="p-4 text-[#FDBA74] font-medium whitespace-nowrap">
-                        {delivery.eta || "--"}
+                        {isNonCompletedTerminal ? "--" : delivery.eta || "--"}
                       </td>
-                      <td className="p-4 whitespace-nowrap">
-                        <StatusBadge status={delivery.status} />
+                      <td className="p-4">
+                        <div className="flex flex-col items-start gap-1">
+                          <StatusBadge status={delivery.status} />
+                          {isCancelled &&
+                            (cancellationReason || cancelledAtValue) && (
+                              <div className="text-[11px] text-[#A1A1AA] leading-snug max-w-[220px] space-y-0.5">
+                                {cancellationReason && (
+                                  <p
+                                    className="truncate"
+                                    title={cancellationReason}
+                                  >
+                                    {cancellationReason}
+                                  </p>
+                                )}
+                                {cancelledAtValue && (
+                                  <p className="font-mono text-[10px] text-[#A1A1AA]/80 whitespace-nowrap">
+                                    {formatCompletionTime(cancelledAtValue)}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                        </div>
                       </td>
                       <td
-                        title={delivery.lastUpdated || undefined}
+                        title={timestampValue || undefined}
                         className="p-4 pr-6 text-right text-[#A1A1AA] font-mono whitespace-nowrap"
                       >
-                        {formatCompletionTime(delivery.lastUpdated)}
+                        {formatCompletionTime(timestampValue)}
                       </td>
                     </tr>
                   );

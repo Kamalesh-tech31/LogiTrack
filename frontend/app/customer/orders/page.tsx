@@ -26,7 +26,22 @@ type CustomerOrder = {
   status: string;
   amount: number;
   date: string;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
 };
+
+function formatCancelledAt(value?: string | null): string | null {
+  if (!value) return null;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
 
 type CancellingOrderState = {
   id: string;
@@ -75,6 +90,8 @@ export default function OrdersPage() {
         order.createdAt ||
         order.updatedAt ||
         new Date().toISOString(),
+      cancelledAt: order.cancelledAt ?? null,
+      cancellationReason: order.cancellationReason ?? null,
     };
   };
 
@@ -128,11 +145,17 @@ export default function OrdersPage() {
   });
 
   const orderStats = {
-    total: orders.length,
-    delivered: orders.filter((o) => o.status === "delivered").length,
-    shipped: orders.filter((o) => o.status === "shipped").length,
-    pending: orders.filter(
-      (o) => o.status === "pending" || o.status === "processing",
+    total: orders.filter(
+      (o) => !["cancelled", "failed", "returned"].includes(o.status),
+    ).length,
+    delivered: orders.filter(
+      (o) => o.status === "delivered" || o.status === "completed",
+    ).length,
+    inTransit: orders.filter((o) =>
+      ["shipped", "out-for-delivery"].includes(o.status),
+    ).length,
+    processing: orders.filter((o) =>
+      ["pending", "processing", "assigned"].includes(o.status),
     ).length,
   };
 
@@ -178,7 +201,7 @@ export default function OrdersPage() {
             </div>
           </div>
           <p className="mt-2 text-2xl sm:text-3xl font-extrabold text-white font-display">
-            {orderStats.shipped}
+            {orderStats.inTransit}
           </p>
         </div>
 
@@ -192,7 +215,7 @@ export default function OrdersPage() {
             </div>
           </div>
           <p className="mt-2 text-2xl sm:text-3xl font-extrabold text-white font-display">
-            {orderStats.pending}
+            {orderStats.processing}
           </p>
         </div>
       </div>
@@ -253,7 +276,16 @@ export default function OrdersPage() {
                   const rawStatus = (order.status || "pending").toLowerCase();
                   const isDelivered =
                     rawStatus === "delivered" || rawStatus === "completed";
-                  const isShipped = rawStatus === "shipped";
+                  const isShipped =
+                    rawStatus === "shipped" || rawStatus === "out-for-delivery";
+                  const isFailedOrCancelled =
+                    rawStatus === "cancelled" ||
+                    rawStatus === "failed" ||
+                    rawStatus === "returned";
+                  const isCancelled = rawStatus === "cancelled";
+                  const formattedCancelledAt = isCancelled
+                    ? formatCancelledAt(order.cancelledAt)
+                    : null;
                   const canCancel = rawStatus === "pending";
 
                   return (
@@ -287,27 +319,53 @@ export default function OrdersPage() {
                       <td className="p-3.5 text-[#A1A1AA] font-mono whitespace-nowrap">
                         {new Date(order.date).toLocaleDateString()}
                       </td>
-                      <td className="p-3.5 whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium ${
-                            isDelivered
-                              ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
-                              : isShipped
-                                ? "bg-blue-500/10 text-blue-400 border border-blue-500/30"
-                                : "bg-amber-500/10 text-amber-400 border border-amber-500/30"
-                          }`}
-                        >
+                      <td className="p-3.5">
+                        <div className="flex flex-col items-start gap-1 min-w-0">
                           <span
-                            className={`w-1.5 h-1.5 rounded-full ${
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap ${
                               isDelivered
-                                ? "bg-emerald-400"
+                                ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
                                 : isShipped
-                                  ? "bg-blue-400"
-                                  : "bg-amber-400 animate-pulse"
+                                  ? "bg-blue-500/10 text-blue-400 border border-blue-500/30"
+                                  : isFailedOrCancelled
+                                    ? "bg-red-500/10 text-red-400 border border-red-500/30"
+                                    : "bg-amber-500/10 text-amber-400 border border-amber-500/30"
                             }`}
-                          />
-                          <span className="capitalize">{rawStatus}</span>
-                        </span>
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                isDelivered
+                                  ? "bg-emerald-400"
+                                  : isShipped
+                                    ? "bg-blue-400"
+                                    : isFailedOrCancelled
+                                      ? "bg-red-400"
+                                      : "bg-amber-400 animate-pulse"
+                              }`}
+                            />
+                            <span className="capitalize">
+                              {rawStatus.replace(/-/g, " ")}
+                            </span>
+                          </span>
+                          {isCancelled &&
+                            (order.cancellationReason || formattedCancelledAt) && (
+                              <div className="text-[10px] text-[#A1A1AA] leading-snug max-w-[220px] space-y-0.5">
+                                {order.cancellationReason && (
+                                  <p
+                                    className="truncate"
+                                    title={order.cancellationReason}
+                                  >
+                                    {order.cancellationReason}
+                                  </p>
+                                )}
+                                {formattedCancelledAt && (
+                                  <p className="font-mono text-[#A1A1AA]/80 whitespace-nowrap">
+                                    {formattedCancelledAt}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                        </div>
                       </td>
                       <td className="p-3.5 text-right font-extrabold text-white font-display whitespace-nowrap">
                         ₹{order.amount.toLocaleString()}
@@ -330,18 +388,24 @@ export default function OrdersPage() {
                               <span>Cancel</span>
                             </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              router.push(
-                                `/customer/tracking?orderId=${encodeURIComponent(order.id)}`,
-                              )
-                            }
-                            className="inline-flex items-center gap-1 px-3 py-1 rounded-xl bg-[#111214] border border-[#2A2B30] text-xs font-semibold text-[#FDBA74] hover:text-[#F97316] hover:border-[#F97316]/50 transition cursor-pointer shrink-0"
-                          >
-                            <Eye size={12} />
-                            <span>Track</span>
-                          </button>
+                          {isFailedOrCancelled ? (
+                            <span className="inline-flex items-center px-3 py-1 rounded-xl bg-[#111214] border border-[#2A2B30] text-xs font-medium text-[#A1A1AA]/70 cursor-not-allowed shrink-0">
+                              Closed
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                router.push(
+                                  `/customer/tracking?orderId=${encodeURIComponent(order.id)}`,
+                                )
+                              }
+                              className="inline-flex items-center gap-1 px-3 py-1 rounded-xl bg-[#111214] border border-[#2A2B30] text-xs font-semibold text-[#FDBA74] hover:text-[#F97316] hover:border-[#F97316]/50 transition cursor-pointer shrink-0"
+                            >
+                              <Eye size={12} />
+                              <span>Track</span>
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

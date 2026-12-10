@@ -1,4 +1,12 @@
 import type { DeliveryRecord } from "@/components/delivery/deliveryData";
+import { handleAccountNotApproved, handleUnauthorized } from "@/lib/session";
+
+const AUTH_EXEMPT_401_PATHS = new Set([
+  "/api/auth/login",
+  "/api/auth/register",
+  "/api/auth/register/request-otp",
+  "/api/auth/register/verify-otp",
+]);
 
 export type OwnerDeliveryAgentSummary = {
   _id: string;
@@ -62,6 +70,8 @@ export interface CustomerOrderSummary {
   date?: string;
   createdAt?: string;
   updatedAt?: string;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
   sequenceOrder?: number | null;
   items?: CustomerOrderItem[];
 }
@@ -95,6 +105,8 @@ export interface OwnerOrderRecord {
   deliveredAt?: string | null;
   createdAt?: string;
   updatedAt?: string;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
 }
 
 export interface OwnerDeliveryAgentRecord {
@@ -145,6 +157,7 @@ export interface DashboardData {
   activeDeliveries: number;
   completedDeliveries: number;
   followUps: number;
+  pendingClaimCount?: number;
   avgEta: string;
   routeUpdates: number;
   activeRoutes: DeliveryRecord[];
@@ -233,17 +246,6 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   });
 
   if (!response.ok) {
-    if (response.status === 401 && path.startsWith("/api/admin")) {
-      if (typeof window !== "undefined") {
-        localStorage.removeItem("token");
-        localStorage.removeItem("role");
-        localStorage.removeItem("user");
-        localStorage.removeItem("userId");
-        localStorage.removeItem("userName");
-        localStorage.removeItem("userEmail");
-        window.location.href = "/register";
-      }
-    }
     let errorBody: { message?: string; error?: string } | null = null;
     try {
       errorBody = (await response.json()) as { message?: string; error?: string };
@@ -251,11 +253,30 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
       errorBody = null;
     }
 
-    throw new Error(
+    const normalizedPath = path.split("?")[0];
+    if (
+      response.status === 401 &&
+      !AUTH_EXEMPT_401_PATHS.has(normalizedPath)
+    ) {
+      handleUnauthorized({
+        redirectTo: normalizedPath.startsWith("/api/admin")
+          ? "/register"
+          : "/login",
+      });
+    } else if (
+      response.status === 403 &&
+      errorBody?.message === "Account not approved"
+    ) {
+      handleAccountNotApproved();
+    }
+
+    const error = new Error(
       errorBody?.message ||
         errorBody?.error ||
         `Request failed with status ${response.status}`,
-    );
+    ) as Error & { status?: number };
+    error.status = response.status;
+    throw error;
   }
 
   let json: unknown = null;
@@ -480,16 +501,6 @@ export async function fetchOwnerInventoryHistory(): Promise<InventoryHistoryEntr
   return Array.isArray(res) ? res : res?.data || [];
 }
 
-export async function updateOwnerStock(
-  productId: string,
-  payload: { set?: number; delta?: number },
-): Promise<InventoryProduct> {
-  return apiRequest<InventoryProduct>(`/api/inventory/${productId}`, {
-    method: "PUT",
-    body: JSON.stringify(payload),
-  });
-}
-
 export async function restockOwnerProduct(
   productId: string,
   payload: { quantity: number; note?: string },
@@ -537,13 +548,6 @@ export async function assignOrderToAgent(orderId: string, agentId: string) {
 
 export async function fetchOwnerDeliveryAgents(): Promise<OwnerDeliveryAgentRecord[]> {
   return apiRequest<OwnerDeliveryAgentRecord[]>("/api/delivery-agents");
-}
-
-export async function createOwnerDeliveryAgent(payload: unknown): Promise<any> {
-  return apiRequest<any>("/api/delivery-agents", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
 }
 
 /* =========================
@@ -645,17 +649,6 @@ export async function verifyCustomerDeliveryOtp(
   });
 }
 
-export async function acceptDelivery(
-  orderOrDeliveryId: string,
-): Promise<DeliveryRecord | { success?: boolean; batchable: true; message: string }> {
-  return apiRequest<any>(
-    `/api/deliveries/orders/${orderOrDeliveryId}/accept`,
-    {
-      method: "POST",
-    },
-  );
-}
-
 export async function addOrderToBatch(
   orderOrDeliveryId: string,
 ): Promise<{ success: boolean; message: string }> {
@@ -748,8 +741,66 @@ export async function updateDeliveryStatus(
   });
 }
 
-export async function fetchCurrentUser(): Promise<any> {
-  return apiRequest<any>("/api/auth/me");
+export interface UserDocumentInfo {
+  path?: string;
+  status?: "pending" | "approved" | "rejected";
+  rejectionReason?: string;
+}
+
+export interface WarehouseAddressPayload {
+  businessName?: string;
+  doorNo?: string;
+  street?: string;
+  area?: string;
+  city?: string;
+  state?: string;
+  postalCode?: string;
+  country?: string;
+  fullAddress?: string;
+  latitude?: number;
+  longitude?: number;
+  status?: "pending" | "approved" | "rejected";
+  isVerified?: boolean;
+  rejectionReason?: string;
+  verifiedAt?: string;
+}
+
+export interface CurrentUserProfile {
+  _id?: string;
+  id?: string;
+  fullName: string;
+  email: string;
+  phone?: string;
+  role: string;
+  status?: "pending" | "approved" | "rejected";
+  applicationRejectionReason?: string;
+  businessName?: string;
+  gstNumber?: string;
+  businessAddress?: string;
+  defaultAddress?: {
+    label?: string;
+    fullAddress?: string;
+    street?: string;
+    doorNo?: string;
+    area?: string;
+    city?: string;
+    state?: string;
+    postalCode?: string;
+    country?: string;
+    latitude?: number;
+    longitude?: number;
+  } | null;
+  warehouseAddress?: WarehouseAddressPayload | null;
+  documents?: {
+    aadhaar?: UserDocumentInfo;
+    drivingLicense?: UserDocumentInfo;
+    gstCertificate?: UserDocumentInfo;
+    shopLicense?: UserDocumentInfo;
+  };
+}
+
+export async function fetchCurrentUser(): Promise<CurrentUserProfile> {
+  return apiRequest<CurrentUserProfile>("/api/auth/me");
 }
 
 export async function updateCurrentUser(payload: {
@@ -772,10 +823,19 @@ export async function updateCurrentUser(payload: {
     longitude?: number;
     businessName?: string;
   } | null;
-}): Promise<any> {
-  return apiRequest<any>("/api/auth/me", {
+}): Promise<CurrentUserProfile> {
+  return apiRequest<CurrentUserProfile>("/api/auth/me", {
     method: "PUT",
     body: JSON.stringify(payload),
+  });
+}
+
+export async function updateKycProfile(
+  payload: FormData,
+): Promise<CurrentUserProfile> {
+  return apiRequest<CurrentUserProfile>("/api/auth/me/kyc", {
+    method: "PUT",
+    body: payload,
   });
 }
 

@@ -5,6 +5,19 @@ import { ShoppingCart, Clock, CheckCircle2, Truck, Copy, Check, Search, Package,
 import { fetchOwnerOrders, type OwnerOrderRecord } from "@/lib/api";
 import { formatOrderCode } from "@/lib/orderCode";
 
+function formatCancelledAt(value?: string | null): string | null {
+  if (!value) return null;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 export default function OrdersPage() {
   const [orders, setOrders] = useState<OwnerOrderRecord[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -68,7 +81,12 @@ export default function OrdersPage() {
     );
   });
 
-  const totalOrders = orders.length;
+  const totalOrders = orders.filter(
+    (o) =>
+      !["cancelled", "failed", "returned"].includes(
+        (o.status || "").toLowerCase(),
+      ),
+  ).length;
   const deliveredOrders = orders.filter((o) =>
     ["delivered", "completed"].includes((o.status || "").toLowerCase()),
   ).length;
@@ -213,6 +231,10 @@ export default function OrdersPage() {
                     rawStatus === "cancelled" ||
                     rawStatus === "failed" ||
                     rawStatus === "returned";
+                  const isCancelled = rawStatus === "cancelled";
+                  const formattedCancelledAt = isCancelled
+                    ? formatCancelledAt(order.cancelledAt)
+                    : null;
                   const primaryProduct =
                     order.items?.[0]?.product?.name || "Assorted Items";
                   const extraCount = Math.max(0, (order.items?.length || 0) - 1);
@@ -250,33 +272,53 @@ export default function OrdersPage() {
                       >
                         {productLabel}
                       </td>
-                      <td className="p-3.5 whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold ${
-                            isDelivered
-                              ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
-                              : isShipped
-                                ? "bg-blue-500/10 text-blue-400 border border-blue-500/30"
-                                : isFailedOrCancelled
-                                  ? "bg-red-500/10 text-red-400 border border-red-500/30"
-                                  : "bg-amber-500/10 text-amber-400 border border-amber-500/30"
-                          }`}
-                        >
+                      <td className="p-3.5">
+                        <div className="flex flex-col items-start gap-1 min-w-0">
                           <span
-                            className={`w-1.5 h-1.5 rounded-full ${
+                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap ${
                               isDelivered
-                                ? "bg-emerald-400"
+                                ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
                                 : isShipped
-                                  ? "bg-blue-400"
+                                  ? "bg-blue-500/10 text-blue-400 border border-blue-500/30"
                                   : isFailedOrCancelled
-                                    ? "bg-red-400"
-                                    : "bg-amber-400 animate-pulse"
+                                    ? "bg-red-500/10 text-red-400 border border-red-500/30"
+                                    : "bg-amber-500/10 text-amber-400 border border-amber-500/30"
                             }`}
-                          />
-                          <span className="capitalize">
-                            {rawStatus.replace(/-/g, " ")}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                isDelivered
+                                  ? "bg-emerald-400"
+                                  : isShipped
+                                    ? "bg-blue-400"
+                                    : isFailedOrCancelled
+                                      ? "bg-red-400"
+                                      : "bg-amber-400 animate-pulse"
+                              }`}
+                            />
+                            <span className="capitalize">
+                              {rawStatus.replace(/-/g, " ")}
+                            </span>
                           </span>
-                        </span>
+                          {isCancelled &&
+                            (order.cancellationReason || formattedCancelledAt) && (
+                              <div className="text-[10px] text-[#A1A1AA] leading-snug max-w-[240px] space-y-0.5">
+                                {order.cancellationReason && (
+                                  <p
+                                    className="truncate"
+                                    title={order.cancellationReason}
+                                  >
+                                    {order.cancellationReason}
+                                  </p>
+                                )}
+                                {formattedCancelledAt && (
+                                  <p className="font-mono text-[#A1A1AA]/80 whitespace-nowrap">
+                                    {formattedCancelledAt}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                        </div>
                       </td>
                       <td className="p-3.5 pr-4 text-right font-extrabold text-white font-display whitespace-nowrap">
                         ₹{Number(order.totalPrice || 0).toLocaleString()}

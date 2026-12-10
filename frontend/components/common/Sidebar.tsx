@@ -12,9 +12,9 @@ import {
   LayoutDashboard,
   MapPinned,
   Package,
+  User,
   LogOut,
   Truck,
-  Radio,
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
@@ -29,9 +29,13 @@ const Sidebar = () => {
       const saved = localStorage.getItem("sidebar_collapsed");
       if (saved !== null) {
         setCollapsed(saved === "true");
+      } else if (typeof window !== "undefined" && window.innerWidth < 768) {
+        setCollapsed(true);
       }
     } catch {
-      // ignore
+      if (typeof window !== "undefined" && window.innerWidth < 768) {
+        setCollapsed(true);
+      }
     }
   }, []);
 
@@ -70,6 +74,11 @@ const Sidebar = () => {
       name: "History",
       href: "/delivery/history",
       icon: History,
+    },
+    {
+      name: "Profile",
+      href: "/delivery/profile",
+      icon: User,
     },
   ];
 
@@ -164,32 +173,6 @@ const Sidebar = () => {
             );
           })}
         </nav>
-
-        {/* Shift Active Capsule */}
-        {!collapsed ? (
-          <div className="w-full mt-6 rounded-2xl border border-[#2A2B30]/80 bg-[#1A1B1E]/70 p-4 backdrop-blur-sm shadow-sm transition-all">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="flex h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span className="text-[11px] uppercase font-semibold tracking-wider text-[#F4F4F5]">
-                  Shift Active
-                </span>
-              </div>
-              <Radio size={13} className="text-[#F97316] animate-pulse" />
-            </div>
-            <p className="text-[11px] text-[#A1A1AA] mt-2">
-              Telemetry: <span className="text-[#FDBA74] font-medium">GPS Engine Live</span>
-            </p>
-          </div>
-        ) : (
-          <div
-            title="Shift Status: Active • GPS Telemetry Live"
-            className="mt-4 flex h-11 w-11 mx-auto items-center justify-center rounded-2xl border border-[#2A2B30] bg-[#1A1B1E] text-[#F97316] relative cursor-help"
-          >
-            <Radio size={16} className="text-[#F97316] animate-pulse" />
-            <span className="absolute top-1.5 right-1.5 flex h-2 w-2 rounded-full bg-emerald-400" />
-          </div>
-        )}
       </div>
 
       {/* Bottom Controls */}
@@ -209,7 +192,9 @@ const Sidebar = () => {
           <AccountDeletionDialog
             roleLabel="Delivery Agent"
             buttonClassName={`text-center text-[11px] text-[#A1A1AA]/50 hover:text-red-400/90 bg-transparent border-transparent hover:bg-transparent transition-colors cursor-pointer font-medium ${
-              collapsed ? "w-11 mx-auto text-[9px] p-0 truncate block text-center" : "w-full py-0.5"
+              collapsed
+                ? "min-w-0 w-11 mx-auto text-[9px] p-0 truncate block text-center"
+                : "min-w-0 w-full py-0.5"
             }`}
           />
         </div>

@@ -64,6 +64,8 @@ export interface DeliveryRecord {
   customerVerified?: boolean;
   verifiedAt?: string | null;
   claimedAt?: string | null;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
   batchId?: string | null;
   sequenceOrder?: number | null;
   hasActiveOtp?: boolean;

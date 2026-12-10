@@ -6,8 +6,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import { PasswordInput } from "@/components/common/PasswordInput";
-import { FloatingAuthCards } from "@/components/landing/FloatingAuthCards";
 import { TruckLoader } from "@/components/ui/TruckLoader";
+import { setSession } from "@/lib/session";
 
 interface LoginResponse {
   message?: string;
@@ -83,11 +83,12 @@ export default function LoginPage() {
           return;
         }
 
-        localStorage.setItem("token", data.token);
-        localStorage.setItem("userName", data.user.fullName || "");
-        localStorage.setItem("userId", data.user._id || "");
-        localStorage.setItem("userRole", data.user.role || selectedRole);
-        localStorage.setItem("userEmail", data.user.email || email);
+        setSession({
+          token: data.token,
+          role: selectedRole,
+          user: data.user,
+          emailFallback: email,
+        });
 
         const targetRole = data.user.role || selectedRole;
         if (targetRole === "Business Owner") {
@@ -104,13 +105,12 @@ export default function LoginPage() {
           selectedRole !== "Customer" &&
           data.user?.role !== "Customer"
         ) {
-          if (data.token) {
-            localStorage.setItem("token", data.token);
-          }
-          if (data.user) {
-            localStorage.setItem("userName", data.user.fullName || "");
-            localStorage.setItem("userId", data.user._id || "");
-          }
+          setSession({
+            token: data.token,
+            role: selectedRole,
+            user: data.user,
+            emailFallback: email,
+          });
           setIsLoggingIn(false);
           router.push("/awaiting_approval");
           return;
@@ -148,9 +148,6 @@ export default function LoginPage() {
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 opacity-20 bg-[radial-gradient(#2A2B30_1px,transparent_1px)] [background-size:24px_24px]"
       />
-
-      {/* Ambient Floating Product Snippet Preview Cards */}
-      <FloatingAuthCards variant="login" />
 
       {/* Elevated Card Container */}
       <div className="w-full max-w-md bg-[#1A1B1E]/95 backdrop-blur-2xl border border-[#2A2B30] rounded-3xl p-8 sm:p-10 shadow-[0_0_50px_rgba(0,0,0,0.6)] relative z-10 transition-all duration-300 hover:border-[#F97316]/30">
@@ -295,23 +292,6 @@ export default function LoginPage() {
                 Create Account
               </Link>
             </p>
-            <div className="mt-3 flex flex-wrap items-center justify-center gap-3 text-[11px] text-[#A1A1AA]/80">
-              <Link
-                href="/terms"
-                className="hover:text-[#F4F4F5] underline underline-offset-2 transition-colors"
-              >
-                Terms of Service
-              </Link>
-              <span aria-hidden="true" className="text-[#2A2B30]">
-                •
-              </span>
-              <Link
-                href="/privacy"
-                className="hover:text-[#F4F4F5] underline underline-offset-2 transition-colors"
-              >
-                Privacy Policy
-              </Link>
-            </div>
           </div>
         </form>
       </div>

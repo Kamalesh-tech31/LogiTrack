@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useParams } from "next/navigation";
 import { useState, useEffect, useRef } from "react";
 import toast from "react-hot-toast";
@@ -227,17 +228,15 @@ export default function EditProductPage() {
       return;
     }
 
-    const rawStock = String(stock).trim();
-    const numStock = Number(rawStock);
-    if (!rawStock || isNaN(numStock) || numStock < 0) {
-      setError("Please specify a valid stock quantity.");
-      return;
-    }
-
     const rawMinStock = String(minStock).trim();
     const numMinStock = Number(rawMinStock);
-    if (!rawMinStock || isNaN(numMinStock) || numMinStock < 0) {
-      setError("Please specify a valid minimum stock threshold.");
+    if (
+      rawMinStock === "" ||
+      !Number.isFinite(numMinStock) ||
+      !Number.isInteger(numMinStock) ||
+      numMinStock < 0
+    ) {
+      setError("Please specify a valid whole-number minimum stock threshold.");
       return;
     }
 
@@ -301,7 +300,6 @@ export default function EditProductPage() {
         name: name.trim(),
         sku: sku.trim(),
         price: numPrice,
-        stock: numStock,
         minStock: numMinStock,
         description: description.trim(),
         category: category.trim() || "General",
@@ -353,7 +351,7 @@ export default function EditProductPage() {
             Edit Product
           </h1>
           <p className="text-xs text-[#A1A1AA] mt-1 break-words">
-            Update product catalog information, pricing, stock levels, and Cloudinary media.
+            Update product catalog information, pricing, and Cloudinary media.
           </p>
         </div>
       </div>
@@ -435,17 +433,31 @@ export default function EditProductPage() {
               </div>
 
               <div className="min-w-0">
-                <label className="block text-xs font-semibold uppercase tracking-wider text-[#A1A1AA] mb-2">
-                  Stock Quantity *
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  value={stock}
-                  onChange={(e) => setStock(e.target.value)}
-                  required
-                  className="w-full min-w-0 bg-[#111214] border border-[#2A2B30] rounded-2xl px-4 py-3.5 text-sm text-[#F4F4F5] outline-none focus:border-[#F97316] transition font-mono"
-                />
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-[#A1A1AA]">
+                    Stock Quantity
+                  </label>
+                  <span className="text-[10px] uppercase tracking-wider text-[#71717A] font-semibold">
+                    Read-only
+                  </span>
+                </div>
+                <div
+                  aria-readonly="true"
+                  data-testid="readonly-stock"
+                  className="w-full min-w-0 bg-[#111214]/60 border border-[#2A2B30] rounded-2xl px-4 py-3.5 text-sm text-[#A1A1AA] font-mono cursor-not-allowed"
+                >
+                  {stock}
+                </div>
+                <p className="text-[11px] text-[#A1A1AA] mt-1.5 break-words">
+                  Change stock from the{" "}
+                  <Link
+                    href="/owner/inventory"
+                    className="text-[#FDBA74] hover:text-[#F97316] underline underline-offset-2 transition"
+                  >
+                    Inventory page
+                  </Link>{" "}
+                  (Restock or Adjust)
+                </p>
               </div>
             </div>
 
@@ -458,6 +470,7 @@ export default function EditProductPage() {
                 <input
                   type="number"
                   min="0"
+                  step="1"
                   value={minStock}
                   onChange={(e) => setMinStock(e.target.value)}
                   required

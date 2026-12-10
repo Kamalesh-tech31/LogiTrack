@@ -10,6 +10,7 @@ import {
   deleteOwnerProduct,
   type OwnerProductRecord,
 } from "@/lib/api";
+import { isLowStock } from "@/lib/inventory";
 
 const DEFAULT_IMAGE =
   "https://images.unsplash.com/photo-1580894908361-967195033215";
@@ -47,7 +48,11 @@ export default function ProductsPage() {
               ? p.minStock
               : 5;
           const status =
-            stock <= 0 ? "Out of Stock" : stock <= minStock ? "Low Stock" : "In Stock";
+            stock <= 0
+              ? "Out of Stock"
+              : isLowStock(stock, minStock)
+                ? "Low Stock"
+                : "In Stock";
           const rawPrice = p.price ?? 0;
           const priceString =
             typeof rawPrice === "number" ? `₹${rawPrice}` : String(rawPrice);

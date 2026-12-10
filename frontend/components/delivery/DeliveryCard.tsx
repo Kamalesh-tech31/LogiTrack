@@ -50,7 +50,6 @@ interface Props {
   onReachedCustomer?: (id: string) => Promise<void>;
   onRequestOtp?: (id: string) => Promise<void>;
   onVerifyOtp?: (id: string, otp: string) => Promise<void>;
-  onAccept?: (id: string) => Promise<void>;
   onStatusUpdate?: (id: string, status: string, otp?: string) => Promise<void>;
 }
 
@@ -302,9 +301,11 @@ const DeliveryCard = ({
             <p className="text-[11px] text-[#A1A1AA] mt-1 truncate">
               {isDelivered
                 ? "Delivery Completed"
-                : isMyDelivery || isClaimed
-                  ? "Active Live Tracking"
-                  : "Available in Fleet Pool"}
+                : isLiveGpsActive
+                  ? "Live GPS Active"
+                  : isMyDelivery || isClaimed
+                    ? "Active Assignment"
+                    : "Available in Fleet Pool"}
             </p>
           </div>
 

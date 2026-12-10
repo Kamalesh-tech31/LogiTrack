@@ -9,6 +9,7 @@ import {
   XCircle,
   LogOut,
 } from "lucide-react";
+import { clearSession } from "@/lib/session";
 
 interface AdminSidebarProps {
   onLogout?: () => void;
@@ -44,12 +45,7 @@ export default function AdminSidebar({ onLogout }: AdminSidebarProps) {
     if (onLogout) {
       onLogout();
     } else {
-      localStorage.removeItem("token");
-      localStorage.removeItem("role");
-      localStorage.removeItem("user");
-      localStorage.removeItem("userId");
-      localStorage.removeItem("userName");
-      localStorage.removeItem("userEmail");
+      clearSession();
       window.location.href = "/";
     }
   };

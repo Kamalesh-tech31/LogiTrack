@@ -300,9 +300,6 @@ export default function ProductsPage() {
                     >
                       {product.name}
                     </h3>
-                    <p className="text-xs text-[#A1A1AA] mt-0.5 truncate">
-                      Verified inventory item
-                    </p>
                   </div>
                 </div>
 

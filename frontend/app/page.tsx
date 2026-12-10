@@ -13,7 +13,7 @@ import {
   BarChart3,
   CheckCircle2,
   Zap,
-  AlertTriangle,
+  
 } from "lucide-react";
 import { VehicleAnimation } from "@/components/landing/VehicleAnimation";
 
@@ -60,18 +60,7 @@ export default function LandingPage() {
         </div>
       </header>
 
-      {/* Student / Academic Project Disclaimer Banner */}
-      <div
-        role="note"
-        className="relative z-40 border-b border-amber-500/30 bg-amber-500/10 px-4 py-3 text-center backdrop-blur-md"
-      >
-        <div className="mx-auto flex max-w-5xl items-center justify-center gap-2.5 text-xs sm:text-sm font-medium text-amber-200 min-w-0">
-          <AlertTriangle size={16} className="shrink-0 text-amber-400" aria-hidden="true" />
-          <p className="min-w-0 break-words">
-            LogiTrack is a student project built for learning and demonstration. Do not upload real government ID documents or real payment details.
-          </p>
-        </div>
-      </div>
+      
 
       {/* ---------------------------------------------------- */}
       {/* 2. EXPANSIVE HERO SECTION (ZERO TEXT OVERLAP)         */}
@@ -377,7 +366,7 @@ export default function LandingPage() {
       {/* 5. GLOBAL FOOTER                                      */}
       {/* ---------------------------------------------------- */}
       <footer className="border-t border-[#2A2B30] bg-[#111214] py-12 px-6 lg:px-8 text-sm text-[#A1A1AA] relative z-10">
-        <div className="mx-auto max-w-7xl flex flex-col sm:flex-row items-center justify-between gap-6 text-center sm:text-left">
+        <div className="mx-auto max-w-7xl flex flex-col sm:flex-row items-center justify-center gap-6 text-center sm:text-left">
           <div className="flex flex-wrap items-center justify-center gap-3 min-w-0">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#1A1B1E] border border-[#2A2B30] text-[#F97316]">
               <Truck size={16} />
@@ -386,28 +375,10 @@ export default function LandingPage() {
               Logi<span className="text-[#F97316]">Track</span>
             </span>
             <span className="text-xs text-[#A1A1AA]/60 sm:ml-2 break-words">
-              © {new Date().getFullYear()} LogiTrack (Student Demo Project). All rights reserved.
+              © {new Date().getFullYear()} LogiTrack. All rights reserved.
             </span>
+            </div>
           </div>
-
-          <nav
-            aria-label="Legal navigation"
-            className="flex flex-wrap items-center justify-center gap-6 text-xs font-medium text-[#A1A1AA]"
-          >
-            <Link
-              href="/terms"
-              className="hover:text-[#F4F4F5] underline underline-offset-4 transition-colors"
-            >
-              Terms of Service
-            </Link>
-            <Link
-              href="/privacy"
-              className="hover:text-[#F4F4F5] underline underline-offset-4 transition-colors"
-            >
-              Privacy Policy
-            </Link>
-          </nav>
-        </div>
       </footer>
     </div>
   );

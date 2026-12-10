@@ -22,11 +22,41 @@ import {
   Clock,
   Store,
   KeyRound,
+  Ban,
+  RotateCcw,
 } from "lucide-react";
+
+const TERMINAL_ORDER_STATUSES = [
+  "delivered",
+  "completed",
+  "cancelled",
+  "failed",
+  "returned",
+];
+
+const CLOSED_ORDER_STATUSES = ["cancelled", "failed", "returned"];
+
+function formatCancelledAt(value?: string | null): string | null {
+  if (!value) return null;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
 
 const statusConfig = {
   delivered: {
     label: "Delivered",
+    color: "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30",
+    icon: CheckCircle2,
+  },
+  completed: {
+    label: "Completed",
     color: "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30",
     icon: CheckCircle2,
   },
@@ -45,10 +75,30 @@ const statusConfig = {
     color: "bg-orange-500/10 text-orange-400 border border-orange-500/30",
     icon: Navigation,
   },
+  processing: {
+    label: "Processing",
+    color: "bg-amber-500/10 text-amber-400 border border-amber-500/30",
+    icon: Clock,
+  },
   pending: {
     label: "Order Placed",
     color: "bg-amber-500/10 text-amber-400 border border-amber-500/30",
     icon: Clock,
+  },
+  cancelled: {
+    label: "Cancelled",
+    color: "bg-red-500/10 text-red-400 border border-red-500/30",
+    icon: Ban,
+  },
+  failed: {
+    label: "Failed",
+    color: "bg-red-500/10 text-red-400 border border-red-500/30",
+    icon: AlertCircle,
+  },
+  returned: {
+    label: "Returned",
+    color: "bg-red-500/10 text-red-400 border border-red-500/30",
+    icon: RotateCcw,
   },
 };
 
@@ -60,6 +110,8 @@ type TrackingOrder = {
   amount: number;
   date: string;
   sequenceOrder?: number | null;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
 };
 
 type RoutePoint = {
@@ -74,6 +126,8 @@ type DeliveryRouteData = {
   status?: string;
   deliveryStage?: string;
   orderId?: string;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
   agent?: {
     name?: string;
     phone?: string | null;
@@ -84,11 +138,18 @@ type DeliveryRouteData = {
   order?: {
     _id?: string;
     orderId?: string;
+    status?: string;
+    cancelledAt?: string | null;
+    cancellationReason?: string | null;
   } | null;
 };
 
 type RawTrackingOrder = CustomerOrderSummary & {
-  raw?: { sequenceOrder?: number | null };
+  raw?: {
+    sequenceOrder?: number | null;
+    cancelledAt?: string | null;
+    cancellationReason?: string | null;
+  };
 };
 
 function normalizeOrder(
@@ -103,7 +164,7 @@ function normalizeOrder(
       order.customerName ||
       order.customer_name ||
       "Customer",
-    status: order.status || "pending",
+    status: (order.status || "pending").toLowerCase(),
     amount:
       typeof order.amount === "number"
         ? order.amount
@@ -116,6 +177,9 @@ function normalizeOrder(
       order.updatedAt ||
       new Date().toISOString(),
     sequenceOrder: order.sequenceOrder || order.raw?.sequenceOrder || null,
+    cancelledAt: order.cancelledAt ?? order.raw?.cancelledAt ?? null,
+    cancellationReason:
+      order.cancellationReason ?? order.raw?.cancellationReason ?? null,
   };
 }
 
@@ -186,9 +250,12 @@ function TrackingContent() {
   const [loadingOrders, setLoadingOrders] = useState(true);
   const [loadingTracking, setLoadingTracking] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
-  const [error, setError] = useState<string | null>(null);
+  const [ordersError, setOrdersError] = useState<string | null>(null);
+  const [routeError, setRouteError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const pollTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const pollLatestRouteRef = useRef<(() => Promise<void>) | null>(null);
+  const isManualRefreshRef = useRef(false);
 
   const handleCopyId = (valueToCopy: string) => {
     void navigator.clipboard.writeText(valueToCopy);
@@ -199,7 +266,7 @@ function TrackingContent() {
   useEffect(() => {
     const loadOrders = async () => {
       setLoadingOrders(true);
-      setError(null);
+      setOrdersError(null);
 
       try {
         const ordersData = await fetchOrders();
@@ -208,7 +275,10 @@ function TrackingContent() {
           : [];
         setOrders(normalizedOrders);
         const firstActiveOrder = normalizedOrders.find(
-          (order) => order.status !== "delivered",
+          (order) =>
+            !TERMINAL_ORDER_STATUSES.includes(
+              (order.status || "").toLowerCase(),
+            ),
         );
         const matchedFromQuery = orderIdQuery
           ? normalizedOrders.find(
@@ -221,7 +291,7 @@ function TrackingContent() {
             (firstActiveOrder ? firstActiveOrder.id : null),
         );
       } catch (fetchError) {
-        setError(
+        setOrdersError(
           fetchError instanceof Error
             ? fetchError.message
             : "Unable to load orders",
@@ -234,6 +304,65 @@ function TrackingContent() {
     void loadOrders();
   }, [orderIdQuery]);
 
+  const activeOrders = orders.filter(
+    (order) =>
+      !TERMINAL_ORDER_STATUSES.includes((order.status || "").toLowerCase()),
+  );
+  const selectedOrder =
+    activeOrders.find((order) => order.id === selectedOrderId) ||
+    orders.find((order) => order.id === selectedOrderId) ||
+    activeOrders[0] ||
+    null;
+
+  const doesRouteMatchSelectedOrder = (
+    route: DeliveryRouteData | null,
+    order: TrackingOrder | null,
+  ): route is DeliveryRouteData => {
+    if (!route || !order) return false;
+    const routeMongoId = route.order?._id ? String(route.order._id) : null;
+    const routeOrderCode =
+      route.order?.orderId || route.orderId
+        ? String(route.order?.orderId || route.orderId)
+        : null;
+    const selectedId = String(order.id);
+    const selectedOrderCode = order.orderId ? String(order.orderId) : null;
+
+    if (routeMongoId && routeMongoId === selectedId) return true;
+    if (
+      routeOrderCode &&
+      (routeOrderCode === selectedId ||
+        (selectedOrderCode !== null && routeOrderCode === selectedOrderCode))
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  const matchedDeliveryRoute = doesRouteMatchSelectedOrder(
+    deliveryRoute,
+    selectedOrder,
+  )
+    ? deliveryRoute
+    : null;
+
+  const selectedStatusNorm = (selectedOrder?.status || "").toLowerCase();
+  const routeStatusNorm = (
+    matchedDeliveryRoute?.status ||
+    matchedDeliveryRoute?.order?.status ||
+    ""
+  ).toLowerCase();
+  const isCurrentOrderTerminal = Boolean(
+    selectedOrder &&
+      (TERMINAL_ORDER_STATUSES.includes(selectedStatusNorm) ||
+        TERMINAL_ORDER_STATUSES.includes(routeStatusNorm)),
+  );
+
+  useEffect(() => {
+    setDeliveryRoute(null);
+    setRouteInfo(null);
+    setRouteError(null);
+  }, [selectedOrderId]);
+
   useEffect(() => {
     let isCancelled = false;
 
@@ -241,10 +370,14 @@ function TrackingContent() {
       if (!selectedOrderId) {
         setDeliveryRoute(null);
         setRouteInfo(null);
+        setRouteError(null);
         return;
       }
 
-      if (isManual) setLoadingTracking(true);
+      if (isManual) {
+        setLoadingTracking(true);
+        setRouteError(null);
+      }
 
       try {
         const deliveryData = (await fetchDeliveryByOrderId(
@@ -252,7 +385,21 @@ function TrackingContent() {
         )) as DeliveryRouteData;
         if (isCancelled) return;
 
+        setRouteError(null);
         setDeliveryRoute(deliveryData);
+
+        const fetchedStatus = (
+          deliveryData?.status ||
+          deliveryData?.order?.status ||
+          ""
+        ).toLowerCase();
+        if (
+          TERMINAL_ORDER_STATUSES.includes(fetchedStatus) &&
+          pollTimerRef.current
+        ) {
+          clearInterval(pollTimerRef.current);
+          pollTimerRef.current = null;
+        }
 
         if (
           deliveryData.isClaimed &&
@@ -276,7 +423,7 @@ function TrackingContent() {
         }
       } catch (fetchError) {
         if (!isCancelled) {
-          setError(
+          setRouteError(
             fetchError instanceof Error
               ? fetchError.message
               : "Unable to load delivery tracking data",
@@ -291,28 +438,39 @@ function TrackingContent() {
       }
     };
 
-    void loadDeliveryRoute(refreshKey > 0);
-
-    // Auto-poll live telemetry every 6 seconds for active claimed deliveries
-    if (pollTimerRef.current) clearInterval(pollTimerRef.current);
-    pollTimerRef.current = setInterval(() => {
-      if (selectedOrderId) {
-        void loadDeliveryRoute(false);
-      }
-    }, 6000);
+    pollLatestRouteRef.current = () => loadDeliveryRoute(false);
+    const isManual = isManualRefreshRef.current;
+    isManualRefreshRef.current = false;
+    void loadDeliveryRoute(isManual);
 
     return () => {
       isCancelled = true;
-      if (pollTimerRef.current) clearInterval(pollTimerRef.current);
+      pollLatestRouteRef.current = null;
     };
   }, [selectedOrderId, refreshKey]);
 
-  const activeOrders = orders.filter((order) => order.status !== "delivered");
-  const selectedOrder =
-    activeOrders.find((order) => order.id === selectedOrderId) ||
-    orders.find((order) => order.id === selectedOrderId) ||
-    activeOrders[0] ||
-    null;
+  useEffect(() => {
+    if (pollTimerRef.current) {
+      clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+
+    // Auto-poll live telemetry every 6 seconds ONLY for active non-terminal orders
+    if (!selectedOrderId || isCurrentOrderTerminal) {
+      return;
+    }
+
+    pollTimerRef.current = setInterval(() => {
+      void pollLatestRouteRef.current?.();
+    }, 6000);
+
+    return () => {
+      if (pollTimerRef.current) {
+        clearInterval(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
+    };
+  }, [selectedOrderId, isCurrentOrderTerminal]);
 
   useEffect(() => {
     if (!selectedOrderId && selectedOrder) {
@@ -322,32 +480,52 @@ function TrackingContent() {
 
   const refreshTracking = () => {
     if (selectedOrderId) {
+      isManualRefreshRef.current = true;
       setRefreshKey((value) => value + 1);
     }
   };
 
-  const isOrderClaimed = Boolean(
-    deliveryRoute?.isClaimed &&
-      deliveryRoute?.deliveryStage !== "UNCLAIMED",
+  const effectiveStatus = CLOSED_ORDER_STATUSES.includes(routeStatusNorm)
+    ? routeStatusNorm
+    : selectedStatusNorm;
+  const isClosedOrder = CLOSED_ORDER_STATUSES.includes(effectiveStatus);
+  const isCancelledOrder = effectiveStatus === "cancelled";
+
+  const cancellationReason =
+    matchedDeliveryRoute?.cancellationReason ||
+    matchedDeliveryRoute?.order?.cancellationReason ||
+    selectedOrder?.cancellationReason ||
+    null;
+  const formattedCancelledAt = formatCancelledAt(
+    matchedDeliveryRoute?.cancelledAt ||
+      matchedDeliveryRoute?.order?.cancelledAt ||
+      selectedOrder?.cancelledAt ||
+      null,
   );
 
-  const stage = deliveryRoute?.deliveryStage || "UNCLAIMED";
+  const isOrderClaimed = Boolean(
+    !isClosedOrder &&
+      matchedDeliveryRoute?.isClaimed &&
+      matchedDeliveryRoute?.deliveryStage !== "UNCLAIMED",
+  );
+
+  const stage = matchedDeliveryRoute?.deliveryStage || "UNCLAIMED";
   const isDelivered =
-    deliveryRoute?.status === "delivered" || stage === "DELIVERED";
+    matchedDeliveryRoute?.status === "delivered" || stage === "DELIVERED";
 
   const selectedOrderCode = selectedOrder
     ? formatOrderCode(
         selectedOrder.orderId ||
-          deliveryRoute?.orderId ||
-          deliveryRoute?.order?.orderId,
+          matchedDeliveryRoute?.orderId ||
+          matchedDeliveryRoute?.order?.orderId,
         selectedOrder.id,
       )
     : "";
 
   const selectedCopyValue = selectedOrder
     ? selectedOrder.orderId ||
-      deliveryRoute?.orderId ||
-      deliveryRoute?.order?.orderId ||
+      matchedDeliveryRoute?.orderId ||
+      matchedDeliveryRoute?.order?.orderId ||
       selectedOrder.id
     : "";
 
@@ -377,14 +555,14 @@ function TrackingContent() {
             <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-8 text-center text-xs text-[#A1A1AA]">
               Loading orders...
             </div>
-          ) : error ? (
+          ) : ordersError ? (
             <div className="rounded-3xl border border-red-500/30 bg-red-500/10 p-6 text-center space-y-2">
               <AlertCircle size={20} className="mx-auto text-red-400" />
-              <p className="text-xs text-red-300 font-medium break-words">{error}</p>
+              <p className="text-xs text-red-300 font-medium break-words">{ordersError}</p>
             </div>
           ) : orders.length > 0 ? (
             orders.map((order) => {
-              const statusKey = order.status as keyof typeof statusConfig;
+              const statusKey = (order.status || "pending").toLowerCase() as keyof typeof statusConfig;
               const status = statusConfig[statusKey] || statusConfig.pending;
               const isSelected = order.id === selectedOrder?.id;
               const displayId = formatOrderCode(order.orderId, order.id);
@@ -490,7 +668,69 @@ function TrackingContent() {
               </div>
 
               {/* Delivery State Machine & Timeline */}
-              {isOrderClaimed && deliveryRoute ? (
+              {isClosedOrder ? (
+                <div className="rounded-3xl border border-red-500/30 bg-[#1A1B1E] p-8 sm:p-12 text-center space-y-4">
+                  <div className="inline-flex h-16 w-16 items-center justify-center rounded-3xl bg-red-500/10 border border-red-500/30 text-red-400">
+                    {isCancelledOrder ? (
+                      <Ban size={32} />
+                    ) : effectiveStatus === "returned" ? (
+                      <RotateCcw size={32} />
+                    ) : (
+                      <AlertCircle size={32} />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-mono font-semibold bg-red-500/10 text-red-400 border border-red-500/30 capitalize">
+                      {effectiveStatus}
+                    </span>
+                    <h3 className="text-xl font-bold text-white font-display mt-3 break-words">
+                      {isCancelledOrder ? "Order Cancelled" : "Order Closed"}
+                    </h3>
+                    <p className="text-xs sm:text-sm text-[#A1A1AA] mt-2 max-w-lg mx-auto leading-relaxed break-words">
+                      {isCancelledOrder
+                        ? "This order has been cancelled and is no longer active for delivery tracking."
+                        : "This order has been closed and is no longer active for live route tracking."}
+                    </p>
+                  </div>
+
+                  {(cancellationReason || formattedCancelledAt) && (
+                    <div className="pt-4 border-t border-[#2A2B30]/60 max-w-md mx-auto space-y-1.5 text-xs text-[#A1A1AA]">
+                      {cancellationReason && (
+                        <p className="break-words">
+                          <span className="font-semibold text-white">Reason:</span>{" "}
+                          {cancellationReason}
+                        </p>
+                      )}
+                      {formattedCancelledAt && (
+                        <p className="font-mono text-[11px] text-[#A1A1AA]/90">
+                          {isCancelledOrder ? "Cancelled on" : "Closed on"}:{" "}
+                          {formattedCancelledAt}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ) : routeError ? (
+                <div className="rounded-3xl border border-red-500/30 bg-red-500/10 p-6 sm:p-8 text-center space-y-3">
+                  <AlertCircle size={24} className="mx-auto text-red-400" />
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-white">
+                      Unable to Load Tracking Telemetry
+                    </h3>
+                    <p className="text-xs text-red-300 mt-1 break-words max-w-md mx-auto">
+                      {routeError}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={refreshTracking}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-[#111214] border border-[#2A2B30] text-xs font-semibold text-[#FDBA74] hover:text-white hover:border-[#F97316]/50 transition cursor-pointer"
+                  >
+                    <RefreshCw size={13} />
+                    <span>Retry</span>
+                  </button>
+                </div>
+              ) : isOrderClaimed && matchedDeliveryRoute ? (
                 <div className="space-y-4 min-w-0">
                   {/* Step Progress Milestone Bar */}
                   <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-5 sm:p-6 shadow-sm">
@@ -626,16 +866,16 @@ function TrackingContent() {
                         </span>
                       </div>
                       <p
-                        title={deliveryRoute.agent?.name || "Assigned Driver"}
+                        title={matchedDeliveryRoute.agent?.name || "Assigned Driver"}
                         className="text-sm font-bold text-white font-display truncate"
                       >
-                        {deliveryRoute.agent?.name || "Assigned Driver"}
+                        {matchedDeliveryRoute.agent?.name || "Assigned Driver"}
                       </p>
                       <p
-                        title={deliveryRoute.agent?.phone || "Contact via LogiTrack"}
+                        title={matchedDeliveryRoute.agent?.phone || "Contact via LogiTrack"}
                         className="text-xs text-[#A1A1AA] truncate"
                       >
-                        {deliveryRoute.agent?.phone || "Contact via LogiTrack"}
+                        {matchedDeliveryRoute.agent?.phone || "Contact via LogiTrack"}
                       </p>
                     </div>
 
@@ -648,16 +888,16 @@ function TrackingContent() {
                         </span>
                       </div>
                       <p
-                        title={deliveryRoute.origin?.name || "Merchant Warehouse"}
+                        title={matchedDeliveryRoute.origin?.name || "Merchant Warehouse"}
                         className="text-sm font-bold text-white font-display truncate"
                       >
-                        {deliveryRoute.origin?.name || "Merchant Warehouse"}
+                        {matchedDeliveryRoute.origin?.name || "Merchant Warehouse"}
                       </p>
                       <p
-                        title={deliveryRoute.origin?.fullAddress || "Verified Business Hub"}
+                        title={matchedDeliveryRoute.origin?.fullAddress || "Verified Business Hub"}
                         className="text-xs text-[#A1A1AA] truncate"
                       >
-                        {deliveryRoute.origin?.fullAddress || "Verified Business Hub"}
+                        {matchedDeliveryRoute.origin?.fullAddress || "Verified Business Hub"}
                       </p>
                     </div>
 
@@ -670,19 +910,19 @@ function TrackingContent() {
                         </span>
                       </div>
                       <p
-                        title={deliveryRoute.destination?.name || "Customer Destination"}
+                        title={matchedDeliveryRoute.destination?.name || "Customer Destination"}
                         className="text-sm font-bold text-white font-display truncate"
                       >
-                        {deliveryRoute.destination?.name || "Customer Destination"}
+                        {matchedDeliveryRoute.destination?.name || "Customer Destination"}
                       </p>
                       <p
                         title={
-                          deliveryRoute.destination?.fullAddress ||
+                          matchedDeliveryRoute.destination?.fullAddress ||
                           selectedOrder.customer
                         }
                         className="text-xs text-[#A1A1AA] truncate"
                       >
-                        {deliveryRoute.destination?.fullAddress ||
+                        {matchedDeliveryRoute.destination?.fullAddress ||
                           selectedOrder.customer}
                       </p>
                     </div>
@@ -723,34 +963,34 @@ function TrackingContent() {
                     <div className="h-96 overflow-hidden">
                       <TwoStageDeliveryMap
                         agentPosition={
-                          deliveryRoute.currentPosition?.lat != null &&
-                          deliveryRoute.currentPosition?.lng != null
+                          matchedDeliveryRoute.currentPosition?.lat != null &&
+                          matchedDeliveryRoute.currentPosition?.lng != null
                             ? {
-                                lat: deliveryRoute.currentPosition.lat,
-                                lng: deliveryRoute.currentPosition.lng,
-                                name: deliveryRoute.agent?.name,
+                                lat: matchedDeliveryRoute.currentPosition.lat,
+                                lng: matchedDeliveryRoute.currentPosition.lng,
+                                name: matchedDeliveryRoute.agent?.name,
                               }
                             : null
                         }
                         warehousePosition={
-                          deliveryRoute.origin?.lat != null &&
-                          deliveryRoute.origin?.lng != null
+                          matchedDeliveryRoute.origin?.lat != null &&
+                          matchedDeliveryRoute.origin?.lng != null
                             ? {
-                                lat: deliveryRoute.origin.lat,
-                                lng: deliveryRoute.origin.lng,
-                                name: deliveryRoute.origin.name,
-                                address: deliveryRoute.origin.fullAddress,
+                                lat: matchedDeliveryRoute.origin.lat,
+                                lng: matchedDeliveryRoute.origin.lng,
+                                name: matchedDeliveryRoute.origin.name,
+                                address: matchedDeliveryRoute.origin.fullAddress,
                               }
                             : null
                         }
                         customerPosition={
-                          deliveryRoute.destination?.lat != null &&
-                          deliveryRoute.destination?.lng != null
+                          matchedDeliveryRoute.destination?.lat != null &&
+                          matchedDeliveryRoute.destination?.lng != null
                             ? {
-                                lat: deliveryRoute.destination.lat,
-                                lng: deliveryRoute.destination.lng,
-                                name: deliveryRoute.destination.name,
-                                address: deliveryRoute.destination.fullAddress,
+                                lat: matchedDeliveryRoute.destination.lat,
+                                lng: matchedDeliveryRoute.destination.lng,
+                                name: matchedDeliveryRoute.destination.name,
+                                address: matchedDeliveryRoute.destination.fullAddress,
                               }
                             : null
                         }

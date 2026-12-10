@@ -19,11 +19,25 @@ import {
   type OwnerDeliveryAgentRecord,
 } from "@/lib/api";
 import { formatOrderCode } from "@/lib/orderCode";
+import { isLowStock } from "@/lib/inventory";
 
 interface FleetAgentDisplay {
   _id: string;
   name: string;
   contact?: string | null;
+}
+
+function formatCancelledAt(value?: string | null): string | null {
+  if (!value) return null;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 export default function OwnerDashboard() {
@@ -135,12 +149,17 @@ export default function OwnerDashboard() {
       ),
     [orders],
   );
-  const totalOrders =
-    orders.length > 0 ? validOrders.length : (analytics?.totalOrders ?? 0);
-  const revenue =
-    orders.length > 0
-      ? validOrders.reduce((sum, o) => sum + (Number(o.totalPrice) || 0), 0)
-      : (analytics?.totalRevenue ?? 0);
+  const totalOrders = analytics ? analytics.totalOrders : validOrders.length;
+  const deliveredOrders = useMemo(
+    () =>
+      orders.filter((o) =>
+        ["delivered", "completed"].includes((o.status || "").toLowerCase()),
+      ),
+    [orders],
+  );
+  const revenue = analytics
+    ? analytics.totalRevenue
+    : deliveredOrders.reduce((sum, o) => sum + (Number(o.totalPrice) || 0), 0);
   const revenueChange =
     analytics && analytics.prev30Revenue > 0
       ? `${analytics.salesGrowthPercent >= 0 ? "+" : ""}${analytics.salesGrowthPercent}%`
@@ -148,7 +167,7 @@ export default function OwnerDashboard() {
 
   const recentOrders = useMemo(() => orders.slice(0, 4), [orders]);
   const lowStockItems = useMemo(
-    () => inventory.filter((p) => p.stock <= p.minStock),
+    () => inventory.filter((p) => isLowStock(p.stock, p.minStock)),
     [inventory],
   );
 
@@ -212,7 +231,7 @@ export default function OwnerDashboard() {
       {/* Header */}
       <div>
         <p className="text-[11px] font-mono font-semibold uppercase tracking-[0.25em] text-[#A1A1AA]">
-          Enterprise Operations
+          Operations Overview
         </p>
         <h1 className="text-2xl sm:text-3xl font-extrabold text-white font-display tracking-tight mt-1">
           Dashboard Overview
@@ -231,7 +250,7 @@ export default function OwnerDashboard() {
       {/* 4 Core KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
         <DashboardCard
-          title="Total Revenue"
+          title="Revenue (delivered orders)"
           value={`₹${Number(revenue).toLocaleString()}`}
           change={revenueChange}
           icon={<Coins size={20} />}
@@ -304,6 +323,10 @@ export default function OwnerDashboard() {
                       rawStatus === "cancelled" ||
                       rawStatus === "failed" ||
                       rawStatus === "returned";
+                    const isCancelled = rawStatus === "cancelled";
+                    const formattedCancelledAt = isCancelled
+                      ? formatCancelledAt(order.cancelledAt)
+                      : null;
 
                     return (
                       <tr key={order._id} className="hover:bg-[#111214]/60 transition">
@@ -328,33 +351,53 @@ export default function OwnerDashboard() {
                         >
                           {order.customerName || "Customer"}
                         </td>
-                        <td className="p-3 whitespace-nowrap">
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium ${
-                              isDelivered
-                                ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
-                                : isInTransit
-                                  ? "bg-blue-500/10 text-blue-400 border border-blue-500/30"
-                                  : isFailedOrCancelled
-                                    ? "bg-red-500/10 text-red-400 border border-red-500/30"
-                                    : "bg-amber-500/10 text-amber-400 border border-amber-500/30"
-                            }`}
-                          >
+                        <td className="p-3">
+                          <div className="flex flex-col items-start gap-1 min-w-0">
                             <span
-                              className={`w-1.5 h-1.5 rounded-full ${
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap ${
                                 isDelivered
-                                  ? "bg-emerald-400"
+                                  ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
                                   : isInTransit
-                                    ? "bg-blue-400"
+                                    ? "bg-blue-500/10 text-blue-400 border border-blue-500/30"
                                     : isFailedOrCancelled
-                                      ? "bg-red-400"
-                                      : "bg-amber-400 animate-pulse"
+                                      ? "bg-red-500/10 text-red-400 border border-red-500/30"
+                                      : "bg-amber-500/10 text-amber-400 border border-amber-500/30"
                               }`}
-                            />
-                            <span className="capitalize">
-                              {rawStatus.replace(/-/g, " ")}
+                            >
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  isDelivered
+                                    ? "bg-emerald-400"
+                                    : isInTransit
+                                      ? "bg-blue-400"
+                                      : isFailedOrCancelled
+                                        ? "bg-red-400"
+                                        : "bg-amber-400 animate-pulse"
+                                }`}
+                              />
+                              <span className="capitalize">
+                                {rawStatus.replace(/-/g, " ")}
+                              </span>
                             </span>
-                          </span>
+                            {isCancelled &&
+                              (order.cancellationReason || formattedCancelledAt) && (
+                                <div className="text-[10px] text-[#A1A1AA] leading-snug max-w-[220px] space-y-0.5">
+                                  {order.cancellationReason && (
+                                    <p
+                                      className="truncate"
+                                      title={order.cancellationReason}
+                                    >
+                                      {order.cancellationReason}
+                                    </p>
+                                  )}
+                                  {formattedCancelledAt && (
+                                    <p className="font-mono text-[#A1A1AA]/80 whitespace-nowrap">
+                                      {formattedCancelledAt}
+                                    </p>
+                                  )}
+                                </div>
+                              )}
+                          </div>
                         </td>
                         <td className="p-3 pr-4 text-right font-extrabold text-white font-display whitespace-nowrap">
                           ₹{Number(order.totalPrice || 0).toLocaleString()}
@@ -407,9 +450,12 @@ export default function OwnerDashboard() {
                         Stock: <span className="text-red-400 font-bold">{item.stock}</span> / Min: {item.minStock}
                       </p>
                     </div>
-                    <span className="text-[10px] font-mono uppercase font-bold text-red-400 bg-red-500/10 px-2 py-0.5 rounded-md border border-red-500/30 shrink-0">
-                      Reorder
-                    </span>
+                    <Link
+                      href="/owner/inventory"
+                      className="text-[10px] font-mono uppercase font-bold text-red-400 bg-red-500/10 hover:bg-red-500/20 px-2 py-0.5 rounded-md border border-red-500/30 transition shrink-0"
+                    >
+                      Restock
+                    </Link>
                   </div>
                 ))
               ) : (

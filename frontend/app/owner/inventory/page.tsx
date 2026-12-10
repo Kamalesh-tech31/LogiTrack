@@ -25,6 +25,7 @@ import {
   type InventoryProduct,
   type InventoryHistoryEntry,
 } from "@/lib/api";
+import { isLowStock } from "@/lib/inventory";
 
 type StockDialogMode = "restock" | "adjust";
 
@@ -220,7 +221,7 @@ export default function InventoryPage() {
     0,
   );
   const lowStockCount = inventory.filter(
-    (item) => item.stock > 0 && item.stock <= item.minStock,
+    (item) => item.stock > 0 && isLowStock(item.stock, item.minStock),
   ).length;
   const outOfStockCount = inventory.filter((item) => item.stock === 0).length;
 
@@ -354,7 +355,7 @@ export default function InventoryPage() {
               <tbody className="divide-y divide-[#2A2B30]/60">
                 {filtered.map((item) => {
                   const isOut = item.stock === 0;
-                  const isLow = item.stock > 0 && item.stock <= item.minStock;
+                  const isLow = item.stock > 0 && isLowStock(item.stock, item.minStock);
 
                   return (
                     <tr key={item._id} className="hover:bg-[#111214]/60 transition">

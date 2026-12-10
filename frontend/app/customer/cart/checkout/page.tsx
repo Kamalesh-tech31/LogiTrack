@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useMemo, useCallback } from "react";
+import { useEffect, useState, useMemo, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import toast from "react-hot-toast";
@@ -28,6 +28,7 @@ import {
   fetchCustomerProductById,
 } from "@/lib/api";
 import { formatOrderCode } from "@/lib/orderCode";
+import { handleAccountNotApproved, handleUnauthorized } from "@/lib/session";
 
 type CheckoutStockIssue = {
   type: "unavailable" | "sold_out" | "exceeds_stock";
@@ -280,10 +281,19 @@ export default function CartCheckoutPage() {
         body: JSON.stringify(payload),
       });
 
+      if (response.status === 401) {
+        handleUnauthorized({ redirectTo: "/login" });
+        return false;
+      }
+
       if (!response.ok) {
         const errorData = (await response.json().catch(() => ({}))) as {
           message?: string;
         };
+        if (response.status === 403 && errorData?.message === "Account not approved") {
+          handleAccountNotApproved();
+          return false;
+        }
         toast.error(errorData?.message || "Failed to create order.");
         void verifyItemsStock(itemsToCheckout);
         return false;
@@ -573,7 +583,7 @@ export default function CartCheckoutPage() {
 
               <div className="flex items-center justify-center gap-1.5 text-[11px] text-[#A1A1AA] pt-1 text-center">
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                <span>Encrypted & Verified Order Processing</span>
+                <span>Stock &amp; address checked before placement</span>
               </div>
             </CardContent>
           </Card>

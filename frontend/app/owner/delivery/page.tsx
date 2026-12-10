@@ -15,6 +15,7 @@ export default function DeliveryPage() {
   const [deliveryAgents, setDeliveryAgents] = useState<OwnerDeliveryAgentRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -22,30 +23,72 @@ export default function DeliveryPage() {
     async function fetchData() {
       setLoading(true);
       setError(null);
+      setWarning(null);
 
       try {
-        const [activeDeliveries, completedList, deliveredList, agentsData] =
-          await Promise.all([
-            fetchOwnerDeliveries({ owner: true }),
-            fetchOwnerDeliveries({ owner: true, status: "completed" }),
-            fetchOwnerDeliveries({ owner: true, status: "delivered" }),
-            fetchOwnerDeliveryAgents(),
-          ]);
+        const results = await Promise.allSettled([
+          fetchOwnerDeliveries({ owner: true }),
+          fetchOwnerDeliveries({ owner: true, status: "completed" }),
+          fetchOwnerDeliveries({ owner: true, status: "delivered" }),
+          fetchOwnerDeliveries({ owner: true, status: "failed" }),
+          fetchOwnerDeliveries({ owner: true, status: "returned" }),
+          fetchOwnerDeliveryAgents(),
+        ]);
 
         if (!isMounted) return;
 
-        const merged: OwnerDeliveryRecord[] = [
-          ...(Array.isArray(activeDeliveries) ? activeDeliveries : []),
-          ...(Array.isArray(completedList) ? completedList : []),
-          ...(Array.isArray(deliveredList) ? deliveredList : []),
-        ];
+        const deliveryResults = results.slice(0, 5) as PromiseSettledResult<
+          OwnerDeliveryRecord[]
+        >[];
+        const agentsResult = results[5] as PromiseSettledResult<
+          OwnerDeliveryAgentRecord[]
+        >;
+
+        const fulfilledDeliveryArrays = deliveryResults
+          .filter(
+            (r): r is PromiseFulfilledResult<OwnerDeliveryRecord[]> =>
+              r.status === "fulfilled",
+          )
+          .map((r) => (Array.isArray(r.value) ? r.value : []));
+
+        const rejectedDeliveryResults = deliveryResults.filter(
+          (r): r is PromiseRejectedResult => r.status === "rejected",
+        );
+
+        const agentsList =
+          agentsResult.status === "fulfilled" && Array.isArray(agentsResult.value)
+            ? agentsResult.value
+            : [];
+
+        if (fulfilledDeliveryArrays.length === 0) {
+          const firstReason = rejectedDeliveryResults[0]?.reason;
+          setDeliveries([]);
+          setDeliveryAgents(agentsList);
+          setError(
+            firstReason instanceof Error
+              ? firstReason.message
+              : "Unable to load delivery data",
+          );
+          return;
+        }
+
+        const merged: OwnerDeliveryRecord[] = fulfilledDeliveryArrays.flat();
         const map = new Map<string, OwnerDeliveryRecord>();
         merged.forEach((m) => {
           if (m && m.id) map.set(m.id, m);
         });
 
         setDeliveries(Array.from(map.values()));
-        setDeliveryAgents(Array.isArray(agentsData) ? agentsData : []);
+        setDeliveryAgents(agentsList);
+
+        if (
+          rejectedDeliveryResults.length > 0 ||
+          agentsResult.status === "rejected"
+        ) {
+          setWarning(
+            "Some delivery or fleet telemetry requests could not be loaded. Showing available records.",
+          );
+        }
       } catch (err: unknown) {
         if (isMounted) {
           setError(
@@ -66,7 +109,9 @@ export default function DeliveryPage() {
     };
   }, []);
 
-  const totalDeliveries = deliveries.length;
+  const totalDeliveries = deliveries.filter(
+    (d) => (d.status || "").toLowerCase() !== "cancelled",
+  ).length;
   const uniqueAgentsMap = new Map<string, OwnerDeliveryAgentRecord>();
 
   deliveryAgents.forEach((agent) => {
@@ -111,6 +156,7 @@ export default function DeliveryPage() {
     "completed",
     "delivered",
     "failed",
+    "failed-attempt",
     "returned",
     "cancelled",
   ];
@@ -120,10 +166,17 @@ export default function DeliveryPage() {
   const deliveredCount = deliveries.filter((d) =>
     ["completed", "delivered"].includes((d.status || "").toLowerCase()),
   ).length;
+  const failedCount = deliveries.filter((d) =>
+    ["failed", "failed-attempt"].includes((d.status || "").toLowerCase()),
+  ).length;
+  const returnedCount = deliveries.filter(
+    (d) => (d.status || "").toLowerCase() === "returned",
+  ).length;
+  const resolvedAttempts = deliveredCount + failedCount + returnedCount;
   const successRate =
-    deliveries.length > 0
-      ? Math.round((deliveredCount / deliveries.length) * 100)
-      : 100;
+    resolvedAttempts > 0
+      ? Math.round((deliveredCount / resolvedAttempts) * 100)
+      : null;
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto">
@@ -151,6 +204,13 @@ export default function DeliveryPage() {
           <AlertCircle size={24} className="mx-auto text-red-400" />
           <p className="text-sm font-bold text-white">Error loading deliveries</p>
           <p className="text-xs text-red-300 break-words">{error}</p>
+        </div>
+      )}
+
+      {warning && !error && (
+        <div className="rounded-3xl border border-amber-500/30 bg-amber-500/10 p-4 flex items-center gap-3 text-xs text-amber-200">
+          <AlertCircle size={16} className="text-amber-400 shrink-0" />
+          <p className="break-words">{warning}</p>
         </div>
       )}
 
@@ -208,7 +268,12 @@ export default function DeliveryPage() {
             </div>
           </div>
           <p className="mt-2 text-2xl sm:text-3xl font-extrabold text-white font-display truncate">
-            {successRate}%
+            {successRate !== null ? `${successRate}%` : "--"}
+          </p>
+          <p className="mt-1.5 text-[11px] text-[#A1A1AA] truncate">
+            {resolvedAttempts > 0
+              ? `${deliveredCount} of ${resolvedAttempts} resolved attempts`
+              : "No resolved attempts yet"}
           </p>
         </div>
       </div>
@@ -222,6 +287,9 @@ export default function DeliveryPage() {
             </h2>
             <p className="text-xs text-[#A1A1AA] mt-0.5 truncate">
               Registered couriers and assigned dispatches
+            </p>
+            <p className="text-[11px] text-[#A1A1AA]/80 mt-1">
+              Delivery agents join by registering and appear here after admin approval.
             </p>
           </div>
           <span className="text-xs text-[#A1A1AA] font-mono shrink-0">

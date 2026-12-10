@@ -2,7 +2,6 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useRef } from "react";
-import Image from "next/image";
 import toast from "react-hot-toast";
 import {
   Upload,
@@ -116,12 +115,6 @@ export default function AddProductPage() {
     }
   }
 
-  function statusFromStock(value: number) {
-    if (value <= 0) return "Out of Stock";
-    if (value <= 5) return "Low Stock";
-    return "In Stock";
-  }
-
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim()) {
@@ -135,7 +128,17 @@ export default function AddProductPage() {
       return;
     }
 
-    const numStock = Number(stock) || 0;
+    const rawStock = String(stock).trim();
+    const numStock = Number(rawStock);
+    if (
+      rawStock === "" ||
+      !Number.isFinite(numStock) ||
+      !Number.isInteger(numStock) ||
+      numStock < 0
+    ) {
+      setError("Please specify a valid non-negative integer for stock quantity.");
+      return;
+    }
 
     setLoading(true);
     setError(null);
@@ -176,7 +179,6 @@ export default function AddProductPage() {
         description: description.trim() || undefined,
         category: category.trim() || "General",
         images: [finalImageUrl],
-        status: statusFromStock(numStock),
       };
 
       await createOwnerProduct(payload);
@@ -301,6 +303,7 @@ export default function AddProductPage() {
                 <input
                   type="number"
                   min="0"
+                  step="1"
                   placeholder="e.g. 50"
                   value={stock}
                   onChange={(e) => setStock(e.target.value)}

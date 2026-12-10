@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build --no-lint",
     "start": "next start",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "check:case": "node scripts/check-import-case.mjs"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "1.1.15",

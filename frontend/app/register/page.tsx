@@ -12,7 +12,6 @@ import {
   KeyRound,
   Lock,
   Clock,
-  AlertTriangle,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -20,20 +19,19 @@ import toast from "react-hot-toast";
 
 import { PasswordInput } from "@/components/common/PasswordInput";
 import { Button } from "@/components/ui/button";
-import { FloatingAuthCards } from "@/components/landing/FloatingAuthCards";
 import { TruckLoader } from "@/components/ui/TruckLoader";
 import {
   UniversalLocationPicker,
   LocationData,
 } from "@/components/common/UniversalLocationPicker";
 import {
-  API_BASE_URL,
   completeRegistration,
   requestRegistrationOtp,
   verifyRegistrationOtp,
 } from "@/lib/api";
 import { normalizeGstin, validateGstinFormat } from "@/lib/gstin";
 import { isPasswordValid, PASSWORD_REQUIREMENTS } from "@/lib/passwordValidation";
+import { setSession } from "@/lib/session";
 
 const OTP_LENGTH = 6;
 const DEFAULT_RESEND_SECONDS = 60;
@@ -274,16 +272,12 @@ export default function RegisterPage() {
       if (response.isAdmin === true || response.role === "Admin") {
         const token = response.token || response.adminToken;
         if (token) {
-          localStorage.setItem("token", token);
-          localStorage.setItem("role", "Admin");
-          localStorage.setItem("userRole", "Admin");
-          if (response.user) {
-            if (response.user.fullName) localStorage.setItem("userName", response.user.fullName);
-            if (response.user._id) localStorage.setItem("userId", response.user._id);
-            if (response.user.email) localStorage.setItem("userEmail", response.user.email);
-          } else {
-            localStorage.setItem("userEmail", normalizedEmail);
-          }
+          setSession({
+            token,
+            role: "Admin",
+            user: response.user,
+            emailFallback: normalizedEmail,
+          });
         }
         router.replace("/admin");
         return;
@@ -349,10 +343,11 @@ export default function RegisterPage() {
     setIsSubmitting(true);
 
     try {
+      const normalizedEmail = email.trim().toLowerCase();
       const formData = new FormData();
       formData.append("registrationToken", registrationToken);
       formData.append("fullName", fullName);
-      formData.append("email", email.trim().toLowerCase());
+      formData.append("email", normalizedEmail);
       formData.append("password", password);
       formData.append("confirmPassword", confirmPassword);
       formData.append("role", selectedRole);
@@ -421,7 +416,12 @@ export default function RegisterPage() {
       const response = await completeRegistration(formData);
 
       if (response.token) {
-        localStorage.setItem("token", response.token);
+        setSession({
+          token: response.token,
+          role: selectedRole,
+          user: response.user,
+          emailFallback: normalizedEmail,
+        });
       }
 
       const isCustomer = selectedRole === "Customer" || response.user?.role === "Customer";
@@ -468,9 +468,6 @@ export default function RegisterPage() {
         className="pointer-events-none absolute inset-0 opacity-15 bg-[radial-gradient(#2A2B30_1px,transparent_1px)] [background-size:24px_24px]"
       />
 
-      {/* Ambient Floating Product Snippet Preview Cards */}
-      <FloatingAuthCards variant="register" />
-
       <div className="w-full max-w-2xl rounded-3xl border border-[#2A2B30] bg-[#1A1B1E]/95 p-8 sm:p-10 shadow-[0_0_50px_rgba(0,0,0,0.5)] backdrop-blur-2xl relative z-10 hover:border-[#F97316]/30 transition-all duration-300">
         <div className="text-center mb-8">
           <a href="/" className="inline-flex items-center gap-2 mb-3 group cursor-pointer">
@@ -492,24 +489,13 @@ export default function RegisterPage() {
             {step === "otp" && <ShieldCheck size={16} className="text-[#F97316]" />}
             <span>
               {step === "email" && "Step 1 of 3: Verify Gmail address to begin"}
-              {step === "otp" && "Step 2 of 3: Enter 6-digit cryptographic OTP"}
+              {step === "otp" && "Step 2 of 3: Enter the 6-digit code we emailed you"}
               {step === "details" && "Step 3 of 3: Complete role details & KYC documents"}
             </span>
           </div>
           <span className="text-xs font-mono text-[#F97316] font-semibold bg-[#F97316]/10 border border-[#F97316]/20 px-2.5 py-0.5 rounded-full">
             {step === "email" ? "STEP 1" : step === "otp" ? "STEP 2" : "STEP 3"}
           </span>
-        </div>
-
-        {/* Student / Academic Project Disclaimer Notice */}
-        <div
-          role="note"
-          className="mb-8 flex items-start gap-2.5 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs leading-relaxed text-amber-200"
-        >
-          <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-400" aria-hidden="true" />
-          <p>
-            LogiTrack is a student project built for learning and demonstration. Do not upload real government ID documents or real payment details.
-          </p>
         </div>
 
         {error ? (
@@ -536,7 +522,7 @@ export default function RegisterPage() {
                 {step === "otp" && (
                   <span className="inline-flex items-center gap-1.5 text-xs text-[#FDBA74] font-mono">
                     <Lock size={12} />
-                    <span>LOCKED FOR VERIFICATION</span>
+                    <span>Email locked</span>
                   </span>
                 )}
               </div>
@@ -561,7 +547,7 @@ export default function RegisterPage() {
               </p>
             </div>
 
-            {/* STEP 2: Dedicated Zero-Trust Security Checkpoint Card */}
+            {/* STEP 2: Email OTP Verification Card */}
             {step === "otp" && (
               <div className="rounded-3xl border border-[#F97316]/30 bg-[#111214]/80 p-6 sm:p-7 shadow-[0_0_30px_rgba(249,115,22,0.12)] space-y-6">
                 <div className="flex items-center justify-between border-b border-[#2A2B30] pb-4">
@@ -570,20 +556,16 @@ export default function RegisterPage() {
                       <KeyRound size={18} />
                     </div>
                     <div>
-                      <h3 className="text-sm font-bold text-white">Security Checkpoint</h3>
-                      <p className="text-[11px] text-[#A1A1AA]">Enter 6-digit one-time passcode</p>
+                      <h3 className="text-sm font-bold text-white">Email Verification</h3>
+                      <p className="text-[11px] text-[#A1A1AA]">Enter the 6-digit code sent to your Gmail</p>
                     </div>
                   </div>
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-[#22C55E] bg-[#22C55E]/10 border border-[#22C55E]/20 px-2 py-0.5 rounded-full flex items-center gap-1">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#22C55E] animate-pulse" />
-                    LIVE AWAIT
-                  </span>
                 </div>
 
                 {/* 6 Individual Boxed Digit Inputs */}
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-[#A1A1AA] text-center mb-3">
-                    6-Digit Cryptographic Code
+                    6-Digit Verification Code
                   </label>
 
                   <div className="flex items-center justify-center gap-2.5 sm:gap-3.5">
@@ -661,7 +643,7 @@ export default function RegisterPage() {
                     onClick={verifyOtp}
                     disabled={!canVerifyOtp}
                   >
-                    {isVerifyingOtp ? <TruckLoader label="Verifying..." /> : "Verify & Authenticate"}
+                    {isVerifyingOtp ? <TruckLoader label="Verifying..." /> : "Verify & Continue"}
                   </Button>
                 </div>
               </div>
@@ -769,9 +751,6 @@ export default function RegisterPage() {
 
             {selectedRole === "Delivery Agent" && (
               <div className="space-y-4">
-                <p className="text-xs text-amber-200/90">
-                  Demo notice: Use sample or placeholder files only — do not upload real government ID documents.
-                </p>
                 <div>
                   <label className="mb-2 block text-sm text-[#A1A1AA]">
                     Aadhaar Card (Image or PDF)
@@ -880,9 +859,6 @@ export default function RegisterPage() {
                 />
 
                 <div className="pt-2 border-t border-[#2A2B30]/80 space-y-4">
-                  <p className="text-xs text-amber-200/90">
-                    Demo notice: Use sample or placeholder files only — do not upload real government ID documents.
-                  </p>
                   <div>
                     <label className="mb-2 block text-sm text-[#A1A1AA]">
                       GST Certificate (Image or PDF) *
@@ -913,21 +889,7 @@ export default function RegisterPage() {
             )}
 
             <p className="text-center text-xs leading-relaxed text-[#A1A1AA]">
-              By registering, you agree to our{" "}
-              <Link
-                href="/terms"
-                className="text-[#F97316] hover:text-[#EA580C] underline underline-offset-2 font-medium transition"
-              >
-                Terms of Service
-              </Link>{" "}
-              and{" "}
-              <Link
-                href="/privacy"
-                className="text-[#F97316] hover:text-[#EA580C] underline underline-offset-2 font-medium transition"
-              >
-                Privacy Policy
-              </Link>
-              .
+              By registering, you agree to our Terms of Service and Privacy Policy.
             </p>
 
             <button
@@ -953,17 +915,6 @@ export default function RegisterPage() {
             Login
           </Link>
         </p>
-        <div className="mt-3 flex flex-wrap items-center justify-center gap-3 text-xs text-[#A1A1AA]/80">
-          <Link href="/terms" className="hover:text-[#F4F4F5] underline underline-offset-2 transition">
-            Terms of Service
-          </Link>
-          <span aria-hidden="true" className="text-[#2A2B30]">
-            •
-          </span>
-          <Link href="/privacy" className="hover:text-[#F4F4F5] underline underline-offset-2 transition">
-            Privacy Policy
-          </Link>
-        </div>
       </div>
     </main>
   );

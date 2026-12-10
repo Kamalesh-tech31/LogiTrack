@@ -87,11 +87,11 @@ export default function AnalyticsPage() {
   const summaryCards = analytics
     ? [
         {
-          title: "Total Revenue",
+          title: "Revenue (delivered orders)",
           value: `₹${analytics.totalRevenue.toLocaleString()}`,
           icon: IndianRupee,
           accent: "text-[#F97316]",
-          footnote: "Cumulative store earnings",
+          footnote: "Delivered & completed orders",
         },
         {
           title: "Total Orders",
@@ -112,7 +112,7 @@ export default function AnalyticsPage() {
           value: analytics.lowStockCount.toString(),
           icon: AlertTriangle,
           accent: "text-amber-400",
-          footnote: "SKUs below minimum safety",
+          footnote: "SKUs at or below minimum safety",
         },
       ]
     : [];
@@ -264,9 +264,22 @@ export default function AnalyticsPage() {
               <div className="pb-4 border-b border-[#2A2B30]/60 flex items-center justify-between gap-2 min-w-0">
                 <div className="min-w-0">
                   <h2 className="text-base font-bold text-white font-display truncate">30-Day Revenue</h2>
-                  <p className="text-xs text-[#A1A1AA] mt-0.5 truncate">Current vs previous period income</p>
+                  <p className="text-xs text-[#A1A1AA] mt-0.5 truncate">Delivered & completed orders — current vs previous period</p>
                 </div>
-                <TrendingUp size={16} className="text-emerald-400 shrink-0" />
+                <div className="flex items-center gap-2 shrink-0">
+                  {analytics && analytics.prev30Revenue > 0 && (
+                    <span
+                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-mono font-bold border shrink-0 ${
+                        analytics.salesGrowthPercent < 0
+                          ? "bg-red-500/10 text-red-400 border-red-500/30"
+                          : "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
+                      }`}
+                    >
+                      {`${analytics.salesGrowthPercent >= 0 ? "+" : ""}${analytics.salesGrowthPercent}%`}
+                    </span>
+                  )}
+                  <TrendingUp size={16} className="text-emerald-400 shrink-0" />
+                </div>
               </div>
 
               <div className="h-64 mt-4 relative flex items-center justify-center min-w-0 w-full">

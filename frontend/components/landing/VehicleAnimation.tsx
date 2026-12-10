@@ -94,64 +94,7 @@ export function VehicleAnimation() {
       </svg>
 
       {/* ---------------------------------------------------- */}
-      {/* 2. PERIPHERAL WAYPOINT HUBS (OUTSIDE TEXT SAFE ZONE) */}
-      {/* ---------------------------------------------------- */}
-      {/* Top Left Flank Hub */}
-      <div className="absolute top-[85px] left-[10%] -translate-x-1/2 -translate-y-1/2">
-        <span className="absolute -inset-3 rounded-full bg-[#F97316]/30 animate-ping duration-1000" />
-        <span className="relative block h-3.5 w-3.5 rounded-full bg-[#F97316] shadow-[0_0_15px_#F97316]" />
-        <span className="absolute top-5 left-1/2 -translate-x-1/2 whitespace-nowrap text-[11px] font-mono font-bold tracking-widest text-[#FDBA74] bg-[#111214]/90 px-2 py-0.5 rounded border border-[#F97316]/30 shadow-sm">
-          HUB • NORTH 01
-        </span>
-      </div>
-
-      {/* Far Right Margin Hub */}
-      <div className="absolute top-[120px] right-[6%] translate-x-1/2 -translate-y-1/2 hidden md:block">
-        <span className="absolute -inset-3 rounded-full bg-[#F97316]/30 animate-ping duration-1000" />
-        <span className="relative block h-3.5 w-3.5 rounded-full bg-[#F97316] shadow-[0_0_15px_#F97316]" />
-        <span className="absolute top-5 left-1/2 -translate-x-1/2 whitespace-nowrap text-[11px] font-mono font-bold tracking-widest text-[#FDBA74] bg-[#111214]/90 px-2 py-0.5 rounded border border-[#F97316]/30 shadow-sm">
-          HUB • CENTRAL 04
-        </span>
-      </div>
-
-      {/* Bottom Left Flank Hub */}
-      <div className="absolute top-[800px] left-[12%] -translate-x-1/2 -translate-y-1/2 hidden sm:block">
-        <span className="absolute -inset-3 rounded-full bg-[#F97316]/30 animate-ping duration-1000" />
-        <span className="relative block h-3.5 w-3.5 rounded-full bg-[#F97316] shadow-[0_0_15px_#F97316]" />
-        <span className="absolute top-5 left-1/2 -translate-x-1/2 whitespace-nowrap text-[11px] font-mono font-bold tracking-wider text-[#FDBA74] bg-[#111214]/90 px-2 py-0.5 rounded border border-[#F97316]/30 shadow-sm">
-          HUB • GATEWAY 09
-        </span>
-      </div>
-
-      {/* ---------------------------------------------------- */}
-      {/* 3. MINIMALIST TRAFFIC SIGNAL INDICATORS               */}
-      {/* ---------------------------------------------------- */}
-      {/* Top Arterial Traffic Signal (Left Flank) */}
-      <div className="absolute top-[65px] left-[28%] flex items-center gap-2 bg-[#1A1B1E]/90 border border-[#2A2B30] px-2.5 py-1.5 rounded-xl shadow-lg backdrop-blur-md">
-        <div className="flex flex-col gap-1">
-          <span className="h-1.5 w-1.5 rounded-full bg-red-500/30" />
-          <span className="h-1.5 w-1.5 rounded-full bg-yellow-500/30" />
-          <span className="h-1.5 w-1.5 rounded-full bg-[#22C55E] shadow-[0_0_6px_#22C55E] animate-pulse" />
-        </div>
-        <span className="text-[9px] font-mono font-semibold tracking-wider text-[#A1A1AA]">
-          SIG-01 • FLOW CLEAR
-        </span>
-      </div>
-
-      {/* Bottom Arterial Traffic Signal (Right Flank) */}
-      <div className="absolute top-[755px] right-[14%] flex items-center gap-2 bg-[#1A1B1E]/90 border border-[#2A2B30] px-2.5 py-1.5 rounded-xl shadow-lg backdrop-blur-md hidden sm:flex">
-        <div className="flex flex-col gap-1">
-          <span className="h-1.5 w-1.5 rounded-full bg-red-500/30" />
-          <span className="h-1.5 w-1.5 rounded-full bg-yellow-500/30" />
-          <span className="h-1.5 w-1.5 rounded-full bg-[#22C55E] shadow-[0_0_6px_#22C55E] animate-pulse" />
-        </div>
-        <span className="text-[9px] font-mono font-semibold tracking-wider text-[#A1A1AA]">
-          SIG-04 • DISPATCH ACTIVE
-        </span>
-      </div>
-
-      {/* ---------------------------------------------------- */}
-      {/* 4. PERIPHERAL VEHICLE STREAMS (ZERO TEXT OVERLAP)     */}
+      {/* 2. PERIPHERAL VEHICLE STREAMS (ZERO TEXT OVERLAP)     */}
       {/* ---------------------------------------------------- */}
 
       {/* TOP LANE: Heavy Freight Rig (Eastbound, High Above Headline) */}

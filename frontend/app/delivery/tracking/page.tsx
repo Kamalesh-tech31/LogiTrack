@@ -7,19 +7,16 @@ import {
   Navigation,
   Compass,
   Radio,
-  RotateCcw,
   CheckCircle2,
   Store,
   Truck,
   KeyRound,
-  ShieldCheck,
   Send,
 } from "lucide-react";
 
 import type { DeliveryRecord } from "@/components/delivery/deliveryData";
 import { TwoStageDeliveryMap } from "@/components/customer/TwoStageDeliveryMap";
 import { BulkTwoStageDeliveryMap } from "@/components/delivery/BulkTwoStageDeliveryMap";
-import type { BulkMapStop } from "@/components/delivery/BulkTwoStageDeliveryMapInner";
 import {
   fetchDeliveries,
   sendAgentTelemetry,
@@ -27,7 +24,6 @@ import {
   reachedCustomerLocation,
   requestDeliveryOtp,
   verifyCustomerDeliveryOtp,
-  updateDeliveryStatus,
 } from "@/lib/api";
 import { formatOrderCode } from "@/lib/orderCode";
 
@@ -620,7 +616,14 @@ export default function TrackingPage() {
                   <span className="truncate">Live Two-Segment Driver Navigation</span>
                 </h3>
                 <div className="shrink-0 flex items-center gap-2 text-xs font-mono text-[#FDBA74]">
-                  <span>GPS: {currentCoords ? "Locked" : "Acquiring..."}</span>
+                  <span>
+                    GPS:{" "}
+                    {currentCoords
+                      ? "Locked"
+                      : isLiveWatching
+                        ? "Acquiring..."
+                        : "Standby"}
+                  </span>
                 </div>
               </div>
 

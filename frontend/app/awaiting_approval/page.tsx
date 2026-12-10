@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Truck, CheckCircle2, Clock, XCircle, AlertTriangle, FileText, ArrowRight, MapPin } from "lucide-react";
 import Link from "next/link";
 import { API_BASE_URL } from "@/lib/api";
-import { FloatingAuthCards } from "@/components/landing/FloatingAuthCards";
+import { clearSession, handleUnauthorized, setSession } from "@/lib/session";
 
 interface DocumentType {
   path: string;
@@ -14,6 +14,8 @@ interface DocumentType {
 }
 
 interface UserData {
+  _id?: string;
+  id?: string;
   status: string;
   fullName?: string;
   email?: string;
@@ -131,6 +133,7 @@ export default function AwaitingApprovalPage() {
         const token = localStorage.getItem("token");
 
         if (!token) {
+          clearSession();
           stopPolling();
           router.push("/login");
           return;
@@ -156,20 +159,29 @@ export default function AwaitingApprovalPage() {
         if (!isMounted) return;
 
         if (!response.ok || !data.success || !data.data) {
-          const isAuthFailure = response.status === 401 || response.status === 403;
-          const fallbackMsg = isAuthFailure
-            ? "Your session has expired or could not be verified. Please sign in again."
-            : response.status === 429
-              ? "Too many status check requests. Please wait a moment and try again."
-              : "Unable to load your verification status from the server.";
+          if (response.status === 401) {
+            stopPolling();
+            setUserData(null);
+            handleUnauthorized({ redirectTo: "/login" });
+            return;
+          }
+
+          const fallbackMsg =
+            response.status === 403
+              ? "Access denied while checking your verification status."
+              : response.status === 429
+                ? "Too many status check requests. Please wait a moment and try again."
+                : "Unable to load your verification status from the server.";
           const errorMessage = data.message || fallbackMsg;
 
-          if (isAuthFailure) {
+          if (response.status === 403) {
             stopPolling();
-            localStorage.removeItem("token");
-            setUserData(null);
-            setIsAuthError(true);
-            setFetchError(errorMessage);
+            if (!hasLoadedUser) {
+              setIsAuthError(false);
+              setFetchError(errorMessage);
+            } else {
+              setSyncWarning(errorMessage);
+            }
             return;
           }
 
@@ -193,12 +205,14 @@ export default function AwaitingApprovalPage() {
         // Customers never require approval
         if (user.role === "Customer") {
           stopPolling();
+          setSession({ token, role: user.role, user });
           router.push("/customer");
           return;
         }
 
         if (user.status === "approved") {
           stopPolling();
+          setSession({ token, role: user.role, user });
           if (redirectTimeoutId === null) {
             redirectTimeoutId = setTimeout(() => {
               if (!isMounted) return;
@@ -300,7 +314,7 @@ export default function AwaitingApprovalPage() {
           </div>
           <div className="min-w-0 flex-1">
             <h3 className="text-base font-semibold text-white break-words">{title}</h3>
-            <p className="text-xs text-[#A1A1AA] break-words">Cloudinary Secure Verification</p>
+            <p className="text-xs text-[#A1A1AA] break-words">Uploaded verification document</p>
           </div>
         </div>
 
@@ -373,6 +387,7 @@ export default function AwaitingApprovalPage() {
             )}
             <Link
               href="/login"
+              onClick={() => clearSession()}
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-sm font-semibold text-white transition"
             >
               <span>Return to Sign In</span>
@@ -389,7 +404,7 @@ export default function AwaitingApprovalPage() {
       <div className="min-h-screen bg-[#111214] text-[#F4F4F5] flex items-center justify-center px-4">
         <div className="flex items-center gap-3 text-sm text-[#A1A1AA]">
           <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#F97316] animate-pulse" />
-          <span>Synchronizing KYC status with LogiTrack server...</span>
+          <span>Checking application status...</span>
         </div>
       </div>
     );
@@ -408,9 +423,6 @@ export default function AwaitingApprovalPage() {
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 opacity-15 bg-[radial-gradient(#2A2B30_1px,transparent_1px)] [background-size:24px_24px]"
       />
-
-      {/* Ambient Floating Product Snippet Preview Cards */}
-      <FloatingAuthCards variant="approval" />
 
       <div className="max-w-2xl w-full rounded-3xl border border-[#2A2B30] bg-[#1A1B1E]/95 p-6 sm:p-10 shadow-[0_0_50px_rgba(0,0,0,0.5)] backdrop-blur-2xl relative z-10 hover:border-[#F97316]/30 transition-all duration-300">
         <div className="text-center mb-8">
@@ -519,7 +531,7 @@ export default function AwaitingApprovalPage() {
             <button
               type="button"
               onClick={() => {
-                localStorage.removeItem("token");
+                clearSession();
                 router.push("/login");
               }}
               className="inline-flex items-center gap-2 text-xs font-semibold text-[#A1A1AA] hover:text-[#F97316] transition cursor-pointer"

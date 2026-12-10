@@ -12,6 +12,7 @@ import {
   ShoppingCart,
   Truck,
   BarChart3,
+  User,
   LogOut,
   Building2,
   ChevronLeft,
@@ -49,6 +50,11 @@ const links = [
     href: "/owner/analytics",
     icon: BarChart3,
   },
+  {
+    name: "Profile",
+    href: "/owner/profile",
+    icon: User,
+  },
 ];
 
 export default function Sidebar() {
@@ -61,9 +67,13 @@ export default function Sidebar() {
       const saved = localStorage.getItem("sidebar_collapsed");
       if (saved !== null) {
         setCollapsed(saved === "true");
+      } else if (typeof window !== "undefined" && window.innerWidth < 768) {
+        setCollapsed(true);
       }
     } catch {
-      // ignore
+      if (typeof window !== "undefined" && window.innerWidth < 768) {
+        setCollapsed(true);
+      }
     }
   }, []);
 
@@ -187,7 +197,9 @@ export default function Sidebar() {
           <AccountDeletionDialog
             roleLabel="Business Owner"
             buttonClassName={`text-center text-[11px] text-[#A1A1AA]/50 hover:text-red-400/90 bg-transparent border-transparent hover:bg-transparent transition-colors cursor-pointer font-medium ${
-              collapsed ? "w-11 mx-auto text-[9px] p-0 truncate block text-center" : "w-full py-0.5"
+              collapsed
+                ? "min-w-0 w-11 mx-auto text-[9px] p-0 truncate block text-center"
+                : "min-w-0 w-full py-0.5"
             }`}
           />
         </div>

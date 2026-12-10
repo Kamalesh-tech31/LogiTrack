@@ -6,18 +6,10 @@ import { Package, Truck, CheckCircle2, AlertCircle, ArrowRight } from "lucide-re
 
 import DeliveryCard from "@/components/delivery/DeliveryCard";
 import StatsCard from "@/components/delivery/StatsCard";
-import type { DeliveryRecord } from "@/components/delivery/deliveryData";
-import { fetchDashboard } from "@/lib/api";
+import { fetchDashboard, type DashboardData } from "@/lib/api";
 
 export default function DashboardPage() {
-  const [dashboard, setDashboard] = useState<{
-    activeDeliveries: number;
-    completedDeliveries: number;
-    followUps: number;
-    avgEta: string;
-    routeUpdates: number;
-    activeRoutes: DeliveryRecord[];
-  } | null>(null);
+  const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -54,11 +46,6 @@ export default function DashboardPage() {
   }, []);
 
   const activeRoutesSafe = dashboard?.activeRoutes ?? [];
-  const failedRoutes =
-    activeRoutesSafe.filter((route) => route.status === "Failed Attempt")
-      .length ?? 0;
-  const pendingRoutes =
-    activeRoutesSafe.filter((route) => route.status === "Pending").length ?? 0;
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto min-w-0">
@@ -105,9 +92,9 @@ export default function DashboardPage() {
                 icon={CheckCircle2}
               />
               <StatsCard
-                title="Pending Actions"
-                value={String(dashboard.followUps)}
-                description="Dispatches awaiting agent claim"
+                title="Failed Attempts"
+                value={String(dashboard.followUps ?? 0)}
+                description="Deliveries needing follow-up"
                 icon={AlertCircle}
               />
               <StatsCard
@@ -211,14 +198,18 @@ export default function DashboardPage() {
                         {dashboard.activeDeliveries}
                       </p>
                     </div>
-                    <span className="shrink-0 flex h-2.5 w-2.5 rounded-full bg-[#F97316] animate-pulse" />
+                    <span
+                      className={`shrink-0 flex h-2.5 w-2.5 rounded-full bg-[#F97316]${
+                        dashboard.activeDeliveries > 0 ? " animate-pulse" : ""
+                      }`}
+                    />
                   </div>
 
                   <div className="rounded-2xl border border-[#2A2B30] bg-[#111214] p-4 flex items-center justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-xs font-medium text-[#A1A1AA]">Pending Claim</p>
                       <p className="text-2xl font-bold text-white font-display mt-1">
-                        {pendingRoutes}
+                        {dashboard.pendingClaimCount ?? 0}
                       </p>
                     </div>
                     <span className="shrink-0 flex h-2.5 w-2.5 rounded-full bg-amber-400" />
@@ -228,7 +219,7 @@ export default function DashboardPage() {
                     <div className="min-w-0">
                       <p className="text-xs font-medium text-[#A1A1AA]">Failed Attempts</p>
                       <p className="text-2xl font-bold text-white font-display mt-1">
-                        {failedRoutes}
+                        {dashboard.followUps ?? 0}
                       </p>
                     </div>
                     <span className="shrink-0 flex h-2.5 w-2.5 rounded-full bg-red-400" />
