@@ -1,6 +1,6 @@
 # LogiTrack Backend
 
-Verified on 2026-12-07 against commit 85cbd62 (reflects committed history plus uncommitted Batches 2-6 pre-deployment updates in the working tree).
+Verified on 2026-12-10 against last commit 3a778e3 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
 
 Node.js (`CommonJS`), Express 5, and Mongoose 9 REST API server powering authentication, OTP registration & admin access, owner catalog & inventory management, customer ordering & tracking, last-mile driver dispatch & OTP handover, analytics, and KYC verification.
 
@@ -16,21 +16,21 @@ Node.js (`CommonJS`), Express 5, and Mongoose 9 REST API server powering authent
 
 ## Route Inventory Summary
 
-67 endpoints are registered in `backend/src/app.js`. See [../docs/api.md](../docs/api.md) for complete per-endpoint request/response schemas and auth rules.
+66 endpoints are registered in `backend/src/app.js`. See [../docs/api.md](../docs/api.md) for complete per-endpoint request/response schemas and auth rules.
 
 | Mount Prefix | Router Module | Endpoints | Primary Roles |
 | :--- | :--- | :--- | :--- |
 | `/health`, `/` | `src/app.js` | 2 | Public |
-| `/api/auth` | `src/routes/authRoutes.js` | 8 | Public (`register`, `login`, OTP) & Authenticated (`me`, `password`, `account`) |
+| `/api/auth` | `src/routes/authRoutes.js` | 9 | Public (`register`, `login`, OTP) & Authenticated (`me`, `me/kyc`, `password`, `account`) |
 | `/api/customer/products` | `src/routes/customerProductRoutes.js` | 2 | Public |
 | `/api/customer/orders` | `src/routes/customerOrderRoutes.js` | 2 | Authenticated (scoped by `customerId`) |
 | `/api/delivery` | `src/routes/deliveryTrackingRoutes.js` | 1 | Customer, Owner, or Assigned Agent (per-order match; 404 otherwise) |
 | `/api/customer/analytics` | `src/routes/customerAnalyticsRoutes.js` | 1 | Authenticated (scoped by `customerId`) |
 | `/api/products` | `src/routes/productRoutes.js` | 7 | `Business Owner` (`ownerId`-scoped) |
-| `/api/orders` | `src/routes/orderRoutes.js` | 5 | `Customer` (`POST /`, `DELETE /:id`), role-scoped `GET` (note `GET /business` lacks explicit `isBusinessOwner` check and scopes by `ownerId`) |
-| `/api/inventory` | `src/routes/inventoryRoutes.js` | 6 | `Business Owner` (`ownerId`-scoped; includes `PUT /:productId`, `POST /:productId/restock`, `POST /:productId/adjust`) |
+| `/api/orders` | `src/routes/orderRoutes.js` | 5 | `Customer` (`POST /`, `DELETE /:id`), `Business Owner` (`GET /business`), role-scoped `GET` |
+| `/api/inventory` | `src/routes/inventoryRoutes.js` | 5 | `Business Owner` (`ownerId`-scoped; `GET /`, `/low`, `/history`, `POST /:productId/restock`, `POST /:productId/adjust`) |
 | `/api/deliveries` | `src/routes/deliveries.js` | 18 | `Delivery Agent` (claim, bulk-claim, telemetry, warehouse/customer milestones, OTP verify, history, earnings) & `Business Owner` (`owner=true`, `assign`) |
-| `/api/delivery-agents` | `src/routes/deliveryAgents.js` | 2 | `Business Owner` |
+| `/api/delivery-agents` | `src/routes/deliveryAgents.js` | 1 | `Business Owner` (`GET /` listing approved, active `Delivery Agent` users) |
 | `/api/analytics` | `src/routes/analyticsRoutes.js` | 1 | `Business Owner` |
 | `/api/notifications` | `src/routes/notificationRoutes.js` | 3 | Authenticated (filtered by `recipient` + `recipientRole`) |
 | `/api/admin` | `src/routes/adminRoutes.js` | 9 | `Admin` (`status: "approved"` required via `authenticateAdmin`) |
@@ -39,7 +39,7 @@ Node.js (`CommonJS`), Express 5, and Mongoose 9 REST API server powering authent
 
 ## Auth and Role Matrix
 
-- **`authenticateToken`** (`src/middleware/authenticateToken.js`): Verifies `Authorization: Bearer <token>` using `JWT_SECRET`, loads active `User` (`isActive !== false`, omitting `password`), and sets `req.user` (`req.user.id = user._id.toString()`). Returns `401` when missing or inactive user, `403` when JWT is invalid/expired. Does not check `user.status === "approved"`.
+- **`authenticateToken`** (`src/middleware/authenticateToken.js`): Verifies `Authorization: Bearer <token>` using `JWT_SECRET`, loads active `User` (`isActive !== false`, omitting `password`), enforces `user.status === "approved"`, and sets `req.user` (`req.user.id = user._id.toString()`). Missing/invalid/expired JWT or missing/deleted user returns `401`; unapproved status (`pending`/`rejected`) returns `403`. Variant **`authenticateTokenAllowUnapproved`** skips the `status === "approved"` check and is mounted **only** on `GET /api/auth/me`.
 - **`authenticateAdmin`** (`src/middleware/authenticateAdmin.js`): Verifies Bearer JWT, loads active `User`, and strictly requires `user.role === "Admin"` and `user.status === "approved"` (`403` if wrong role/unapproved, `401` if invalid/missing token).
 - **Role helpers** (`src/services/deliveryOtpService.js`):
   - `isBusinessOwner(user)`: exact `user.role === "Business Owner"`.
@@ -58,7 +58,8 @@ Node.js (`CommonJS`), Express 5, and Mongoose 9 REST API server powering authent
 | `Notification` | `Notification.js` | `recipient`, `recipientRole`, `type`, `title`, `message`, `orderId`, `orderCode`, `metadata`, `isRead`, TTL index `{ createdAt: 1 }` expiring after `86400`s (24h). |
 | `RegistrationOtp` | `RegistrationOtp.js` | `email` (`index`), `otp` (bcrypt hash), `expiresAt`, `verified`, `usedAt`, `attempts`, `resendCount`, `lastSentAt`, `resendWindowStart`, `registrationTokenHash`, TTL index `{ expiresAt: 1 }` (`expireAfterSeconds: 0`). |
 | `LocationUpdate` | `LocationUpdate.js` | `deliveryId` (`index`), `latitude`, `longitude`, `source`, `displayName`, `formattedAddress`, `city`, `state`, `country`, `postalCode`, `timestamp`. |
-| `DeliveryAgent` | `DeliveryAgent.js` | Legacy model: `name`, `contact`, `isAvailable`, `vehicle`. Written by `POST /api/delivery-agents`, not read by `GET /api/delivery-agents`. |
+
+*(7 Mongoose models; legacy `DeliveryAgent.js` was removed in Batch 9.1.)*
 
 ---
 
@@ -70,6 +71,7 @@ Node.js (`CommonJS`), Express 5, and Mongoose 9 REST API server powering authent
   - `notificationService.js`: Creates per-order event notifications (`order-placed`, `order-assigned`, `order-shipped`, `order-claimed`, `customer-verified`, `order-delivered`, `order-completed`, `order-cancelled`) and role notifications (`product-added`, `product-updated`, `product-stock-low`, `delivery-agent-added`).
   - `geocodingService.js`: Queries Geoapify when `GEOAPIFY_API_KEY` is configured and falls back to OpenStreetMap Nominatim.
 - **Utilities (`src/utils/`)**:
+  - `inventory.js`: Shared `isLowStock(stock, minStock)` helper (`stock <= minStock`) used by `inventoryController.js`, `analyticsController.js`, and `productController.js`.
   - `gstin.js`: Indian GSTIN normalizer, 15-character structural format validator, Luhn mod-36 check-digit calculator (`computeGstinCheckDigit`), and informational checker (`verifyGstinCheckDigit` used only for admin responses).
   - `geo.js`: Haversine distance (`getDistanceFromLatLonInKm`) and road-network sequencing via OSRM (`router.project-osrm.org`, 4s timeout) with Haversine nearest-neighbor fallback (`computeRouteSequenceRoad`).
   - `uploadToCloudinary.js`: Streams buffers or imports HTTPS URLs into Cloudinary folders.
@@ -84,7 +86,7 @@ Node.js (`CommonJS`), Express 5, and Mongoose 9 REST API server powering authent
   - `loginIpLimiter` (`30 / 15m`, `skipSuccessfulRequests: true`), `loginAccountLimiter` (`10 / 15m` per IP+email, `skipSuccessfulRequests: true`).
   - `requestOtpIpLimiter` (`10 / 15m`), `requestOtpEmailLimiter` (`5 / 15m`).
   - `verifyOtpIpLimiter` (`20 / 15m`), `verifyOtpEmailLimiter` (`10 / 15m`).
-  - `registerUploadLimiter` (`5 / 1h` per IP on `POST /api/auth/register`).
+  - `registerUploadLimiter` (`5 / 1h` per IP on `POST /api/auth/register`), `profileKycUploadLimiter` (`10 / 1h` per verified user ID on `PUT /api/auth/me/kyc`).
   - `accountSensitiveLimiter` (`10 / 15m` per user ID on `PUT /api/auth/me/password`, `DELETE /api/auth/account`).
   - `deliveryOtpGenerateLimiter` (`6 / 15m` per user+order), `deliveryOtpVerifyLimiter` (`10 / 15m` per user+order).
 - **Upload Rules (`src/config/multer.js`, `src/middleware/validateUpload.js`)**:
@@ -99,11 +101,14 @@ Node.js (`CommonJS`), Express 5, and Mongoose 9 REST API server powering authent
 
 ## Environment, Scripts, and Tests
 
-- See [../README.md](../README.md) and `.env.example` for every environment variable.
+- See [../README.md](../README.md) and `.env.example` for every environment variable. Key mail variables:
+  - `BREVO_USER` / `BREVO_PASS` — Brevo SMTP relay credentials (`smtp-relay.brevo.com:2525`).
+  - `MAIL_FROM` — Verified Brevo sender address (`LogiTrack <verified-sender@example.com>`), required in production for registration/admin OTPs (`registrationOtpService.js`), KYC approval/rejection notifications (`adminController.js`), and primary Brevo delivery handover OTPs (`deliveryOtpService.js`, which falls back to `GMAIL_USER` when unset). Logs one `console.warn` per process if unset at send time.
+  - `GMAIL_USER` / `GMAIL_APP_PASSWORD`, `EMAIL_USER` / `EMAIL_PASS` — Delivery OTP Gmail fallback transports in `deliveryOtpService.js`.
 - Scripts (`backend/package.json`):
   - `npm start` — runs `node src/server.js`
   - `npm run dev` — runs `nodemon src/server.js`
   - `npm test` — runs `jest --runInBand`
 - Automated Test Suite (`backend/tests/`, `jest.config.js`):
   - Uses `mongodb-memory-server` and `supertest(src/app.js)` with isolated test env vars in `tests/env.js` and `tests/setup.js` — never loads `.env` and never connects to MongoDB Atlas.
-  - Suites (4 suites, 37 passing tests): `characterization.test.js` (order stock & rollback, customer cancel, concurrent driver claim, role gates, tracking access), `fixes.test.js` (F1 `cancelOpenOrders` stock rule, F2 `approveUser` doc/location gates, F3 atomic `bulkClaimOrders` race + cap + compaction), `inventory.test.js` (concurrent restocks, adjust, ownership, validation), `gstin.test.js` (Luhn mod-36 unit tests on published GSTINs, admin role filtering, registration GSTIN format vs check-digit behavior).
+  - Suites (11 suites, 89 passing tests): `characterization.test.js`, `fixes.test.js`, `inventory.test.js`, `gstin.test.js`, `batch7.test.js`, `batch8.test.js`, `mailfrom.test.js`, `batch9.test.js`, `case-sensitivity.test.js`, `featureB.test.js` (personal vs KYC split, 409 lock, admin re-review), and `featureC.test.js` (cancelled-order accounting exclusions & terminal delivery guards).

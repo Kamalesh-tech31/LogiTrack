@@ -1,6 +1,6 @@
 # LogiTrack Frontend
 
-Verified on 2026-12-07 against commit 85cbd62 (reflects committed history plus uncommitted Batches 2-6 pre-deployment updates in the working tree).
+Verified on 2026-12-10 against last commit 3a778e3 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
 
 Next.js `15.5.29` (App Router, React 19, TypeScript, Tailwind CSS v4) web interface for LogiTrack across Customer, Business Owner, Delivery Agent, and Admin workflows.
 
@@ -11,7 +11,7 @@ Next.js `15.5.29` (App Router, React 19, TypeScript, Tailwind CSS v4) web interf
 ```text
 frontend/
 ├── app/
-│   ├── layout.tsx                      # Root layout: Plus Jakarta Sans + Inter, ThemeProvider, Toaster, ChunkErrorRecovery, Vercel Analytics
+│   ├── layout.tsx                      # Root layout: Plus Jakarta Sans + Inter, ThemeProvider, DisclaimerModal, Toaster, ChunkErrorRecovery, Vercel Analytics
 │   ├── page.tsx                        # Landing page, role portal cards, student-project disclaimer, legal footer links
 │   ├── login/page.tsx                  # Password sign-in + react-hot-toast errors + legal links
 │   ├── register/page.tsx               # 3-step Gmail OTP + role signup (collects Owner GSTIN + KYC uploads) & Admin OTP login
@@ -20,26 +20,30 @@ frontend/
 │   ├── privacy/page.tsx                # Privacy disclosures (KYC, Cloudinary, Brevo, Geoapify/OSM, localStorage, driver GPS; not legal advice)
 │   ├── terms/page.tsx                  # Terms of Service page
 │   ├── admin/                          # layout.tsx calls fetchAdminMe(); pages: /, /pending, /approved, /rejected (Owners & Drivers only)
-│   ├── owner/                          # /, /products, /products/add, /products/[id]/edit, /inventory, /inventory/restock (redirect), /orders, /delivery, /delivery/add, /analytics
-│   ├── customer/                       # /, /products, /cart, /cart/checkout, /orders, /tracking, /analytics, /profile
-│   └── delivery/                       # /dashboard, /deliveries, /tracking, /history, /earnings
+│   ├── owner/                          # /, /products, /products/add, /products/[id]/edit (read-only stock), /inventory, /inventory/restock (redirect), /orders, /delivery, /analytics, /profile (layout uses RoleGuard)
+│   ├── customer/                       # /, /products, /cart, /cart/checkout, /orders, /tracking, /analytics, /profile (layout uses RoleGuard)
+│   └── delivery/                       # /dashboard, /deliveries, /tracking, /history, /earnings, /profile (layout uses RoleGuard)
 ├── components/
 │   ├── ui/                             # Kept primitives: button, card, dialog, dropdown-menu, input, label, separator, TruckLoader
-│   ├── common/                         # Navbar, Sidebar, UniversalLocationPicker, LeafletMapPickerInner, AdminRoleRedirect, ChunkErrorRecovery, PasswordInput, account-deletion-dialog
+│   ├── common/                         # Navbar, Sidebar, DisclaimerModal, ProfileNotificationsCard, UniversalLocationPicker, LeafletMapPickerInner, RoleGuard, ChunkErrorRecovery, PasswordInput, account-deletion-dialog
 │   ├── admin/                          # AdminSidebar, AdminNavbar, StatsCards, PendingUserCard (side-by-side GSTIN/map/docs), ApprovedUserCard, RejectedUserCard, AdminLocationMapInner
 │   ├── owner/                          # Topbar, Sidebar, DashboardCard, DeliveryTable
 │   ├── customer/                       # header, sidebar, cancel-order-modal, order-success-modal, order-completion-pill, home-address-prompt, TwoStageDeliveryMap*, CheckoutMapPreview*
 │   ├── delivery/                       # DeliveryCard, BulkDeliveryCard, ClaimLocationModal, NearbyBulkModal, BulkTwoStageDeliveryMap*, MapLocationPicker*, StatsCard, StatusBadge, deliveryData
-│   └── landing/                        # VehicleAnimation, FloatingAuthCards
-└── lib/
-    ├── api.ts                          # Central typed fetch client (apiRequest) and endpoint wrappers
-    ├── cart.ts                         # User-scoped localStorage shopping cart with stock clamping
-    ├── orderCode.ts                    # Shared formatOrderCode (# + last 6 chars of orderId, falling back to _id)
-    ├── gstin.ts                        # Client GSTIN normalization and 15-char format validator
-    ├── logout.ts                       # useLogout hook clearing auth & cart keys
-    ├── mock-data.ts                    # Product TypeScript interface only
-    ├── passwordValidation.ts           # PASSWORD_REQUIREMENTS & validator
-    └── utils.ts                        # Tailwind class merge helper (cn)
+│   └── landing/                        # VehicleAnimation
+├── lib/
+│   ├── api.ts                          # Central typed fetch client (apiRequest) and endpoint wrappers
+│   ├── cart.ts                         # User-scoped localStorage shopping cart with stock clamping
+│   ├── gstin.ts                        # Client GSTIN normalization and 15-char format validator
+│   ├── inventory.ts                    # Shared isLowStock (stock <= minStock) helper
+│   ├── logout.ts                       # useLogout hook clearing cart and session keys
+│   ├── mock-data.ts                    # Product TypeScript interface only
+│   ├── orderCode.ts                    # Shared formatOrderCode (# + last 6 chars of orderId, falling back to _id)
+│   ├── passwordValidation.ts           # PASSWORD_REQUIREMENTS & validator
+│   ├── session.ts                      # clearSession, setSession, getStoredSession, getRoleHomePath, handleUnauthorized, handleAccountNotApproved
+│   └── utils.ts                        # Tailwind class merge helper (cn)
+└── scripts/
+    └── check-import-case.mjs           # Plain Node script checking @/ and relative import segment casing
 ```
 
 ---
@@ -58,7 +62,8 @@ NEXT_PUBLIC_API_URL=http://localhost:8000
 
 ## Central API Client (`frontend/lib/api.ts`)
 
-- `apiRequest<T>(path, init)` automatically injects `Authorization: Bearer <token>` from `localStorage.getItem("token")`, skips `Content-Type: application/json` for `FormData` uploads, unwraps `json.data` when present, parses `{ message | error }` into thrown `Error` instances on non-2xx responses, and clears stored credentials with a redirect to `/register` when an `/api/admin*` request receives HTTP `401`.
+- `apiRequest<T>(path, init)` automatically injects `Authorization: Bearer <token>` from `localStorage.getItem("token")`, skips `Content-Type: application/json` for `FormData` uploads, unwraps `json.data` when present, parses `{ message | error }` into thrown `Error` instances (with `.status` attached) on non-2xx responses, calls `handleUnauthorized()` from `frontend/lib/session.ts` on HTTP `401` (except `/api/auth/login`, `/api/auth/register`, and OTP routes) clearing all 7 session keys and redirecting to `/register` or `/login`, and calls `handleAccountNotApproved()` on HTTP `403` `"Account not approved"` (redirecting to `/awaiting_approval` without logging out).
+- `RoleGuard` (`frontend/components/common/RoleGuard.tsx`) guards Customer, Business Owner, and Delivery Agent layouts by reading `getStoredSession()`, showing a loading state until verified, redirecting missing tokens to `/login`, and redirecting mismatched roles (including `Admin`) to their home route.
 - Exported TypeScript domain interfaces include `OwnerDeliveryRecord` (matching `GET /api/deliveries?owner=true`), `CustomerProduct`, `CustomerOrderSummary`, `OwnerProductRecord`, `OwnerOrderRecord`, `OwnerDeliveryAgentRecord`, `InventoryProduct`, `InventoryHistoryEntry`, `InventoryMutationResult`, `DeliveryRecord`, `NearbyOrdersResponse`, and `AdminUser` (with optional `gstFormatValid` and `checkDigitValid`).
 
 ---
@@ -80,8 +85,9 @@ NEXT_PUBLIC_API_URL=http://localhost:8000
 
 Run from `frontend/`:
 - `npm run dev` — starts Next.js development server (`http://localhost:3000`)
-- `npm run build` — runs `next build --no-lint` (produces 37 static/dynamic routes)
+- `npm run build` — runs `next build --no-lint` (produces 38 static pages / 36 route entries)
 - `npm start` — starts production Next.js server
+- `npm run check:case` — runs `node scripts/check-import-case.mjs` (verifies exact on-disk import casing across `app/`, `components/`, `lib/`)
 - `npm run lint` — runs `eslint .`
 
 Notes on `next.config.mjs` and `eslint.config.mjs`:

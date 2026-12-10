@@ -1,6 +1,6 @@
 # LogiTrack
 
-Verified on 2026-12-07 against commit 85cbd62 (reflects committed history plus uncommitted Batches 2-6 pre-deployment updates in the working tree).
+Verified on 2026-12-10 against last commit 3a778e3 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
 
 > **Student Project Disclaimer:** LogiTrack is a student project built for learning and demonstration. Do not upload real government ID documents or real payment details.
 
@@ -29,7 +29,7 @@ LogiTrack is a full-stack supply chain, inventory, order fulfillment, and last-m
 
 Detailed documentation:
 - [Architecture and Mermaid Diagrams](docs/architecture.md)
-- [REST API Reference (67 Endpoints)](docs/api.md)
+- [REST API Reference (65 Endpoints)](docs/api.md)
 - [Business Rules and State Transitions](docs/business-rules.md)
 - [Security Posture, Audit History, and Limitations](docs/security.md)
 - [Developer Guide and Fragile Areas](docs/dev-guide.md)
@@ -52,7 +52,7 @@ Detailed documentation:
 LogiTrack/
 ├── README.md
 ├── docs/
-│   ├── api.md                     # Complete 67-endpoint API reference
+│   ├── api.md                     # Complete 65-endpoint API reference
 │   ├── architecture.md            # System context, lifecycle, sequence Mermaid diagrams
 │   ├── business-rules.md          # Order lifecycle, claiming, stock, KYC, rate limits
 │   ├── dev-guide.md               # Conventions, testing, fragile areas
@@ -69,10 +69,10 @@ LogiTrack/
 │   │   ├── config/                # db.js, cloudinary.js, multer.js
 │   │   ├── controllers/           # auth, admin, order, customer*, product, inventory, delivery*, analytics, notification
 │   │   ├── middleware/            # authenticateToken, authenticateAdmin, corsConfig, rateLimiter, validateUpload, errorHandler, requestLogger
-│   │   ├── models/                # User, Order, product, RegistrationOtp, Notification, LocationUpdate, InventoryHistory, DeliveryAgent
+│   │   ├── models/                # User, Order, product, RegistrationOtp, Notification, LocationUpdate, InventoryHistory
 │   │   ├── routes/                # 13 Express router modules
 │   │   ├── services/              # registrationOtpService, deliveryOtpService, notificationService, geocodingService
-│   │   └── utils/                 # constants, geo, gstin, uploadToCloudinary
+│   │   └── utils/                 # constants, geo, gstin, inventory, uploadToCloudinary
 │   └── tests/                     # Jest + Supertest + MongoMemoryServer test suites
 └── frontend/
     ├── .env.example               # Frontend environment variable placeholder
@@ -82,7 +82,7 @@ LogiTrack/
     ├── package.json
     ├── app/                       # Next.js App Router pages (/admin, /owner, /customer, /delivery, auth & legal)
     ├── components/                # Role components, common components, kept ui primitives
-    ├── lib/                       # api.ts, cart.ts, orderCode.ts, gstin.ts, logout.ts, passwordValidation.ts, utils.ts
+    ├── lib/                       # api.ts, cart.ts, orderCode.ts, gstin.ts, inventory.ts, logout.ts, passwordValidation.ts, session.ts, utils.ts
     └── public/                    # Static assets (placeholder.svg, placeholder.jpg, logos)
 ```
 
@@ -150,7 +150,8 @@ All variables observed in `backend/.env.example`, `frontend/.env.example`, and `
 | Backend | `REGISTRATION_OTP_MAX_ATTEMPTS` | `5` | No | Wrong OTP verification attempts before lock (`429`). |
 | Backend | `DELIVERY_OTP_EXPIRY_MINUTES` | `10` | No | Customer handover OTP expiry in minutes (`deliveryOtpService.js`). |
 | Backend | `BREVO_USER`, `BREVO_PASS` | placeholders | For email | Primary Brevo SMTP transport (`smtp-relay.brevo.com:2525` in `registrationOtpService.js`, `adminController.js`, `deliveryOtpService.js`). |
-| Backend | `EMAIL_USER`, `EMAIL_PASS` | none | Fallback | Alternate SMTP auth fallback in `deliveryOtpService.js` (`NoAuth` / `service: "gmail"` / Brevo user fallback) and default `from` address fallback in `registrationOtpService.js`. |
+| Backend | `MAIL_FROM` | `LogiTrack <verified-sender@example.com>` | For Brevo mail | Verified Brevo sender address used by `registrationOtpService.js`, `adminController.js`, and Brevo-level `deliveryOtpService.js` (falls back to `GMAIL_USER` only in `deliveryOtpService.js`). |
+| Backend | `EMAIL_USER`, `EMAIL_PASS` | none | Fallback | Third-level Gmail SMTP fallback (`service: "gmail"`) used only in `deliveryOtpService.js` for delivery handover OTPs. |
 | Backend | `GMAIL_USER`, `GMAIL_APP_PASSWORD` | placeholders | Fallback | Gmail SMTP fallback transport used only in `deliveryOtpService.js` for delivery handover OTPs. |
 | Backend | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | placeholders | For uploads | Product image and KYC document uploads (`config/cloudinary.js`). |
 | Backend | `GEOAPIFY_API_KEY` | placeholder | No | Primary geocoding in `geocodingService.js`; falls back to OpenStreetMap Nominatim if unset. |
@@ -177,12 +178,13 @@ All variables observed in `backend/.env.example`, `frontend/.env.example`, and `
 ### Backend Scripts (`cd backend`)
 - `npm start` — `node src/server.js` (production server)
 - `npm run dev` — `nodemon src/server.js` (dev reload server)
-- `npm test` — `jest --runInBand` (4 suites / 37 isolated tests using `mongodb-memory-server`)
+- `npm test` — `jest --runInBand` (11 suites / 89 isolated tests using `mongodb-memory-server`)
 
 ### Frontend Scripts (`cd frontend`)
 - `npm run dev` — `next dev`
-- `npm run build` — `next build --no-lint` (37 static/dynamic pages)
+- `npm run build` — `next build --no-lint` (38 static pages / 36 routes)
 - `npm start` — `next start`
+- `npm run check:case` — `node scripts/check-import-case.mjs` (import path casing verification)
 - `npm run lint` — `eslint .` (currently fails on ESLint 9 config mismatch; see Limitations)
 
 ---
@@ -198,15 +200,16 @@ Admins sign in without a password via Gmail OTP on `/register` (password logins 
 
 ## Testing
 
-- **Backend Integration and Unit Suites** (verified 4/4 suites, 37/37 tests passing against `mongodb-memory-server`; never loads `.env` or touches Atlas):
+- **Backend Integration and Unit Suites** (verified 11/11 suites, 89/89 tests passing against `mongodb-memory-server`; never loads `.env` or touches Atlas):
   ```powershell
   cd C:\Users\Digit\LogiTrack\backend
   npm test
   ```
-- **Frontend TypeScript and Production Build** (verified 0 TypeScript errors and 37/37 generated pages):
+- **Frontend TypeScript, Case Check, and Production Build** (verified 0 TypeScript errors, 0 case mismatches, and 38/38 generated static pages across 36 routes):
   ```powershell
   cd C:\Users\Digit\LogiTrack\frontend
   npx.cmd tsc --noEmit
+  npm.cmd run check:case
   npm.cmd run build
   ```
 
@@ -214,7 +217,7 @@ Admins sign in without a password via Gmail OTP on `/register` (password logins 
 
 ## Security Summary
 
-- **Applied Hardening**: Helmet headers, `trust proxy` explicit configuration, 11 per-IP/per-user rate limiters, 1 MB JSON/urlencoded limits, Multer memory storage + magic-byte signature validation (`validateUpload.js`), strict `authenticateAdmin` gate, atomic order creation stock decrement (`$gte`) + rollback, atomic customer `deleteOrder` cancellation, atomic `cancelOpenOrders` stock restoration on account deletion (`pending`/`processing`/`assigned`), atomic `approveUser` KYC doc + warehouse gate, atomic per-order `bulkClaimOrders` with per-agent mutex & `BATCH_CAP = 10` enforcement, atomic inventory restock/adjust, GSTIN format + Luhn mod-36 admin aid, `npm audit --omit=dev` clean (`0` vulnerabilities in backend; `2` nested `postcss@8.4.31` entries inside `next@15.5.29` in frontend).
+- **Applied Hardening**: Helmet headers, `trust proxy` explicit configuration, 12 per-IP/per-user rate limiters, 1 MB JSON/urlencoded limits, Multer memory storage + magic-byte signature validation (`validateUpload.js`), strict `authenticateAdmin` gate, constant-time `login` (`bcrypt.compare` before account status checks) with `authenticateTokenAllowUnapproved` scoped only to `GET /api/auth/me`, field allowlists + Cloudinary/URL validation on product & profile writes, separated `/api/auth/me` vs. `/api/auth/me/kyc` (409 active-order lock + admin re-review reset), `isBusinessOwner` gate on `GET /api/orders/business`, `KYC_MANAGED_ROLES` gate on `rejectUser`, atomic order creation stock decrement (`$gte`) + `rollbackReservedItems`, atomic customer `deleteOrder` cancellation, atomic `cancelOpenOrders` stock restoration on account deletion (`pending`/`processing`/`assigned`), cancelled-order accounting exclusions & terminal delivery guards, atomic `approveUser` KYC doc + warehouse gate, atomic per-order `bulkClaimOrders` with per-agent mutex & `BATCH_CAP = 10` enforcement, atomic inventory restock/adjust with unified `stock <= minStock` threshold, GSTIN format + Luhn mod-36 admin aid, unified `User`-only delivery agent fleet queries, `RoleGuard` + centralized `localStorage` session clearing on `401` (`403` unapproved redirect), and `npm audit --omit=dev` clean on backend (`0` vulnerabilities; `2` advisories remain in frontend `next@15.5.29` / nested `postcss@8.4.31`).
 - See [docs/security.md](docs/security.md) for full details and commit history.
 
 ---
@@ -222,17 +225,16 @@ Admins sign in without a password via Gmail OTP on `/register` (password logins 
 ## Limitations and Roadmap (Planned)
 
 ### Known Current Limitations
-- Nested `postcss@8.4.31` inside `next@15.5.29` remains in frontend `npm audit --omit=dev` (resolving it requires Next 16). Dev-only audit advisories remain in `jest` / `nodemon` / `@typescript-eslint` chains.
+- Nested `postcss@8.4.31` inside `next@15.5.29` (`high`) and a moderate `next@15.5.29` advisory remain in frontend `npm audit --omit=dev` (resolving requires Next 16). Dev-only audit advisories remain in `jest` / `nodemon` / `@typescript-eslint` chains.
 - `frontend/eslint.config.mjs` uses legacy `extends` syntax with ESLint 9 (`TypeError: Plugin "next" not found`), and `frontend/next.config.mjs` enables `typescript.ignoreBuildErrors: true` and `eslint.ignoreDuringBuilds: true`.
-- Next.js has no server-side `middleware.ts`; role guards live on client layouts (`AdminRoleRedirect.tsx` checks `localStorage.getItem("role")` while `login` stores `userRole`), and JWTs reside in `localStorage`.
-- `POST /api/auth/login` checks `"pending"` status before password verification and issues pending tokens, while `authenticateToken` checks `isActive !== false` without blocking `"pending"` status.
-- `POST /api/delivery-agents` writes to the legacy `DeliveryAgent` collection while `GET /api/delivery-agents` reads `User` (`role: "Delivery Agent"`); newly added agents via `/owner/delivery/add` do not appear in the owner fleet list or login flow.
+- Next.js has no server-side `middleware.ts`; role guards live on client layouts (`RoleGuard.tsx` and `AdminLayout` reading `frontend/lib/session.ts`), and JWTs reside in `localStorage`.
+- `corsConfig.js` allows unrecognized browser origins during development while setting `credentials: true`; `rateLimiter.js` uses in-memory `MemoryStore`; public auth endpoints have no CAPTCHA.
 - `frontend/app/forgot-password/page.tsx` is a UI-only placeholder (no backend password-reset endpoint exists).
-- Cloudinary KYC URLs are stored directly without signed/private access tokens and are not automatically purged on account soft-deletion.
+- Cloudinary KYC URLs are public assets without signed/private access tokens and are not automatically purged on account soft-deletion; `deliveryController.assignOrder` does not check driver `status === "approved"` or `isActive: true`.
 
 ### Planned Roadmap
 - **[Planned]** Move auth sessions from `localStorage` to `HttpOnly` cookies with Next.js `middleware.ts` server-side route guards.
-- **[Planned]** Unify delivery courier onboarding under `User` + KYC instead of the split `DeliveryAgent` collection, and wire or remove the dead `onAccept` handler on `DeliveryCard`.
+- **[Planned]** Restrict `corsConfig.js` fallback in production, enforce approved/active courier checks in `assignOrder`, and add server-side CAPTCHA/bot protection on public auth routes.
 - **[Planned]** Backend password reset flow for `/forgot-password` and real payment gateway integration (currently mocked / COD-style pending order flow).
 - **[Planned]** Upgrade to Next.js 16 (resolving nested `postcss@8.4.31`), fix `eslint.config.mjs` with `FlatCompat` / ESLint 9 flat config, and remove `ignoreBuildErrors` / `ignoreDuringBuilds` in `next.config.mjs`.
 - **[Planned]** Redis-backed distributed rate limiting, signed private Cloudinary URLs for KYC uploads, and multi-document MongoDB replica-set transactions.

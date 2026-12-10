@@ -1,6 +1,6 @@
 # LogiTrack Business Rules Specification
 
-Verified on 2026-12-07 against commit 85cbd62 (including uncommitted Batches 2-5 working-tree changes across backend controllers, models, services, tests, and frontend portals).
+Verified on 2026-12-10 against last commit 3a778e3 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
 
 ---
 
@@ -34,8 +34,10 @@ Verified on 2026-12-07 against commit 85cbd62 (including uncommitted Batches 2-5
   `["completed", "delivered", "failed", "returned", "cancelled"]`.
 - **Open statuses** used by account deletion (`authController.js` `OPEN_STATUSES`):
   `["pending", "processing", "assigned", "shipped", "out-for-delivery"]`.
-- **Analytics revenue-excluded statuses** (`analyticsController.js` `activeOrderStatusFilter`):
-  `{ $nin: ["cancelled", "failed", "returned"] }`.
+- **Analytics order-volume excluded statuses** (`analyticsController.js` `ACTIVE_ORDER_STATUS_FILTER` & `customerAnalyticsController.js` `EXCLUDED_ORDER_STATUSES`):
+  `{ $nin: ["cancelled", "failed", "returned"] }` (all three are excluded from Owner and Customer `totalOrders`, `last30Orders`/`monthlyStats[].orders`, Owner `/owner/orders`, Customer dashboard `Total Orders`, Customer `In Progress` [strictly active statuses only], and Owner Delivery `Success Rate` denominators = `delivered / (delivered + failed + returned)`).
+- **Money figures (`delivered` and `completed` only)**: Owner `Total Revenue`, `last30Revenue`, `prev30Revenue`, 30-day chart, `salesGrowthPercent`, and `Delivered Orders` (`analyticsController.js`, bucketed by `deliveredAt` fallback `updatedAt`); Delivery Agent `getEarnings` (`deliveryController.js`); and Customer `totalSpending` / `monthlyStats[].spending` (`customerAnalyticsController.js`, bucketed by `deliveredAt` fallback `updatedAt || createdAt`) count **only** orders with status `"delivered"` or `"completed"`. Growth badges (`Revenue (delivered orders)`) appear only when `prev30Revenue > 0`.
+- **History and closed-order log visibility**: Cancelled orders disappear from every monetary and performance figure (including Driver `Average Transit Time`, which averages only `completed`/`delivered` records) and remain solely as labelled log rows (`status: "cancelled"`, `cancelledAt`, `cancellationReason`; no `cancelledBy` field) across Customer orders/analytics status breakdown, Owner orders/delivery tables, and `GET /api/deliveries/history`. Customer tracking (`GET /api/delivery/order/:orderId`) handles `cancelled`/`failed`/`returned` before unclaimed standby checks so closed orders return their actual status instead of `"pending"`.
 
 ### 1.3 Valid Transitions
 
@@ -43,19 +45,19 @@ Verified on 2026-12-07 against commit 85cbd62 (including uncommitted Batches 2-5
 | :--- | :--- | :--- | :--- |
 | `POST /api/orders` (`createOrder`) | `Customer` | Active products (`isActive: true`), sufficient `stock >= quantity` for all items | `status: "pending"`, `deliveryStage: "UNCLAIMED"`, `assignedAgent: null`, `claimedBy: null` |
 | `DELETE /api/orders/:id` (`deleteOrder`) | `Customer` (own order) | Atomic: `status: "pending"`, `deliveryStage: "UNCLAIMED"`, `assignedAgent: null`, `claimedBy: null` | `status: "cancelled"`, `cancelledAt`, `cancellationReason` |
-| `POST /api/deliveries/orders/:orderId/assign` (`assignOrder`) | `Business Owner` (order owner) | Target user exists with `role === "Delivery Agent"` | `assignedAgent: agent._id`, `status: "assigned"` (`deliveryStage` unchanged) |
+| `POST /api/deliveries/orders/:orderId/assign` (`assignOrder`) | `Business Owner` (order owner) | Non-terminal `status` (`409` if terminal); target user exists with `role === "Delivery Agent"` | `assignedAgent: agent._id`, `status: "assigned"` (`deliveryStage` unchanged) |
 | `POST /api/deliveries/orders/:orderId/claim` (`claimOrder`) | `Delivery Agent` | Non-terminal `status`; `assignedAgent` is `null` or same agent; active orders `< 10`; valid numeric GPS | `assignedAgent: userId`, `claimedBy: userId`, `claimedAt`, `status: "assigned"`, `deliveryStage: "TO_WAREHOUSE"` |
 | `POST /api/deliveries/bulk-claim` or `POST /api/deliveries/orders/:orderId/bulk-claim` (`bulkClaimOrders`) | `Delivery Agent` | Each order has `status: "pending"`, `deliveryStage: "UNCLAIMED"`, `assignedAgent: null`; active + batch `<= 10`; valid numeric GPS | `assignedAgent`, `claimedBy`, `claimedAt`, `batchId`, contiguous `sequenceOrder`, `status: "assigned"`, `deliveryStage: "TO_WAREHOUSE"` |
 | `POST /api/deliveries/orders/:orderId/accept` (`acceptOrder`) | `Delivery Agent` | Non-terminal `status`; active orders `< 10`. If active orders `=== 0`, claims directly; if `> 0`, returns `202` (`batchable: true`) when within `5 km` or `403` otherwise | Direct accept (`0` active): `assignedAgent: userId`, `status: "shipped"`, `shippedAt` |
-| `POST /api/deliveries/orders/:orderId/add-to-batch` (`addOrderToBatch`) | `Delivery Agent` | Unassigned or assigned to same agent; active orders `< 10` | `assignedAgent: userId`, `status: "shipped"`, `shippedAt`, `batchId`, recomputed `sequenceOrder` |
-| `POST /api/deliveries/orders/:orderId/reached-warehouse` (`reachedWarehouse`) | Assigned/claiming `Delivery Agent` | Order matched by `assignedAgent` or `claimedBy`; idempotent if already `TO_CUSTOMER`, `AT_CUSTOMER`, `OTP_REQUESTED`, or `DELIVERED` | `deliveryStage: "TO_CUSTOMER"`, `status: "shipped"`, `shippedAt` (if unset), snaps `agentLocation` to warehouse coords; advances non-terminal `batchId` siblings still in `UNCLAIMED`/`TO_WAREHOUSE` |
-| `POST /api/deliveries/orders/:orderId/reached-customer` (`reachedCustomer`) | Assigned/claiming `Delivery Agent` | Order matched by `assignedAgent` or `claimedBy`; idempotent if already `AT_CUSTOMER`, `OTP_REQUESTED`, or `DELIVERED` | `deliveryStage: "AT_CUSTOMER"`, `status: "out-for-delivery"`, snaps `agentLocation` to customer coords |
+| `POST /api/deliveries/orders/:orderId/add-to-batch` (`addOrderToBatch`) | `Delivery Agent` | Non-terminal `status` (`409` if terminal); unassigned/unclaimed or assigned to same agent; active orders `< 10` | `assignedAgent: userId`, `status: "shipped"`, `shippedAt`, `batchId`, recomputed `sequenceOrder` |
+| `POST /api/deliveries/orders/:orderId/reached-warehouse` (`reachedWarehouse`) | Assigned/claiming `Delivery Agent` | Order matched by `assignedAgent` or `claimedBy`; non-terminal `status` (`409` if terminal); idempotent if already `TO_CUSTOMER`, `AT_CUSTOMER`, `OTP_REQUESTED`, or `DELIVERED` | `deliveryStage: "TO_CUSTOMER"`, `status: "shipped"`, `shippedAt` (if unset), snaps `agentLocation` to warehouse coords; advances non-terminal `batchId` siblings still in `UNCLAIMED`/`TO_WAREHOUSE` |
+| `POST /api/deliveries/orders/:orderId/reached-customer` (`reachedCustomer`) | Assigned/claiming `Delivery Agent` | Order matched by `assignedAgent` or `claimedBy`; non-terminal `status` (`409` if terminal); idempotent if already `AT_CUSTOMER`, `OTP_REQUESTED`, or `DELIVERED` | `deliveryStage: "AT_CUSTOMER"`, `status: "out-for-delivery"`, snaps `agentLocation` to customer coords |
 | `POST /api/deliveries/orders/:orderId/generate-otp` (`generateDeliveryOtp`) | `Customer`, `Business Owner`, or assigned `Delivery Agent` | Non-terminal `status`; if caller is assigned agent, `deliveryStage` must be `"AT_CUSTOMER"` or `"OTP_REQUESTED"`; 30s cooldown respected | `deliveryStage: "OTP_REQUESTED"`, `deliveryOtp` populated with bcrypt-hashed 6-digit OTP |
 | `POST /api/deliveries/orders/:orderId/verify-customer` (`verifyCustomerOtp`) | Assigned `Delivery Agent` | `status` in `["assigned", "shipped", "out-for-delivery"]`; valid unexpired OTP with `< 5` attempts | `customerVerified: true`, `verifiedAt`, `status: "delivered"`, `deliveryStage: "DELIVERED"`, `deliveredAt`, `deliveryOtp.codeHash: null`; recalculates remaining batch `sequenceOrder` |
-| `PATCH /api/deliveries/:id/status` (`updateDeliveryStatus`) | Assigned `Delivery Agent` | Allowed targets: `pending`, `assigned`, `shipped`, `out-for-delivery`, `completed`, `delivered`, `cancelled`. If targeting `completed` or `delivered` and `!customerVerified`, requires valid `otp` in body | Updates `status` (plus `deliveredAt` and optional `completionPhoto` for `completed`/`delivered`); resets `User.agentStatus: "available"` if 0 non-terminal orders remain |
+| `PATCH /api/deliveries/:id/status` (`updateDeliveryStatus`) | Assigned/claiming `Delivery Agent` | Non-terminal `status` (`409` if terminal). Allowed targets: `pending`, `assigned`, `shipped`, `out-for-delivery`, `completed`, `delivered` (`cancelled` removed). If targeting `completed` or `delivered` and `!customerVerified`, requires valid `otp` in body | Updates `status` (plus `deliveredAt` and optional `completionPhoto` for `completed`/`delivered`); resets `User.agentStatus: "available"` if 0 non-terminal orders remain |
 | `DELETE /api/auth/account` (`cancelOpenOrders`) | Account owner (`Customer` or `Business Owner`) | Authenticated password + `"DELETE MY ACCOUNT"` confirmation; order in `OPEN_STATUSES` | `status: "cancelled"`, `assignedAgent: null`, `cancelledAt`, `cancellationReason` |
 
-Note: `failed` and `returned` are defined in `Order.status` and excluded from active/analytics queries, though `updateDeliveryStatus` (`deliveryController.js`) only accepts `["pending", "assigned", "shipped", "out-for-delivery", "completed", "delivered", "cancelled"]`. No endpoint currently sets `processing`, `failed`, or `returned` (Planned if return/failure workflows are added later).
+Note: `failed` and `returned` are defined in `Order.status` and excluded from active/analytics queries, though `updateDeliveryStatus` (`deliveryController.js`) only accepts `["pending", "assigned", "shipped", "out-for-delivery", "completed", "delivered"]`. `GET /api/deliveries/dashboard` computes `pendingClaimCount` using `buildDriverAvailableOrdersFilter()` (non-terminal and neither `assignedAgent` nor `claimedBy`), matching the driver's claimable available-orders list.
 
 ---
 
@@ -187,10 +189,10 @@ Endpoint: `DELETE /api/orders/:id` (requires `authenticateToken`).
 
 ### 5.1 Order Creation Stock Reservation (`POST /api/orders`)
 
-- Only `Customer` role allowed (`403`). Requires non-empty `items` array (`400`), each with `quantity >= 1`.
+- Only `Customer` role allowed (`403`). Requires non-empty `items` array (`400`), each with positive integer `quantity >= 1`.
 - For each item, performs atomic conditional decrement:
   `Product.findOneAndUpdate({ _id: productId, stock: { $gte: quantity }, isActive: true }, { $inc: { stock: -quantity } }, { returnDocument: "after" })`.
-- **Multi-item rollback**: If any item has invalid quantity, does not exist (`404`), is inactive, or has `stock < quantity` (`400`), loops through all already-decremented items in the order and increments `$inc: { stock: rolledItem.quantity }` before returning the error.
+- **Full reservation-to-save rollback (`rollbackReservedItems`)**: Tracks every item actually decremented in `reservedItems`, wraps everything from the first reservation through `order.save()` in `try/catch`, and on any failure (invalid item, insufficient stock, missing owner, `user.save()` error, or `order.save()` error) drains `reservedItems` once and increments `$inc: { stock: rolledItem.quantity }` before passing unexpected errors to `next(err)`. Post-save `createOrderEventNotifications` runs in its own `try/catch` (warning log only) and never triggers stock rollback or fails a `201` order.
 - `order.ownerId` is set from the first item's `updatedProduct.ownerId`.
 
 ### 5.2 Restock Endpoint (`POST /api/inventory/:productId/restock`)
@@ -210,25 +212,26 @@ Endpoint: `DELETE /api/orders/:id` (requires `authenticateToken`).
   - `reason`: required `string` with `reason.trim().length` between `3` and `200` inclusive (`400`).
 - Atomic update: `Product.findOneAndUpdate({ _id: productId, ownerId: req.user.id, isActive: true }, { $set: { stock: newStock } }, { returnDocument: "before" })` (`404` if missing/unowned/inactive).
 - Computes `delta = newStock - prevProduct.stock`.
-- **Low-stock crossing notification**: Emits `product-stock-low` to the Business Owner ONLY when `typeof prevProduct.minStock === "number" && previousStock >= prevProduct.minStock && newStock < prevProduct.minStock`. Subsequent drops when stock was already below `minStock` do not emit duplicate notifications.
+- **Low-stock crossing notification**: Emits `product-stock-low` (inside a non-fatal `try/catch`) to the Business Owner ONLY when `!isLowStock(previousStock, prevProduct.minStock) && isLowStock(newStock, prevProduct.minStock)` (i.e., `stock` crosses from `> minStock` into `<= minStock`). Subsequent drops when stock was already at or below `minStock` do not emit duplicate notifications.
 - Creates `InventoryHistory` with `type: "adjustment"`, `action: "Adjusted stock to ${newStock}"`, `quantity: delta`, `previousStock`, `newStock`, `note: trimmedReason`, `details: trimmedReason`, `timestamp`.
 
-### 5.4 Legacy Stock Endpoint (`PUT /api/inventory/:productId`)
+### 5.4 Product Create & Update Allowlists (`productController.js`)
 
-- Restricted to `Business Owner` (`403`). Accepts `{ set }` (number `>= 0`) or `{ delta }` (number `> 0`).
-- Creates `InventoryHistory` with default `type: "legacy"` (omitting `previousStock` and `newStock`).
-- **Existing `wasLowStock` quirk**: In `inventoryController.js` (`updateStock`), `product.stock` is mutated in memory (lines 82/90) **before** `const wasLowStock = isLowStock(product);` is evaluated (line 97). After `await product.save()`, `if (!wasLowStock && isLowStock(product))` checks the same post-mutation `product.stock`, so low-stock notifications never fire from `PUT /api/inventory/:productId`. (Newer `POST /api/inventory/:productId/adjust` fixes this via `{ returnDocument: "before" }`.)
+- **`POST /api/products` (`createProduct`)**: Builds the new `Product` strictly from an allowlist (`name`, `description`, `price`, `category`, `sku`, `minStock`, `stock`, and `images`/`imageUrl`/`image`/`req.file` up to `10` valid `http(s)://` or `/` URLs). Enforces `ownerId: req.user.id`, trims & length-caps strings (`name <= 200`, `description <= 2000`, `category <= 100`, `sku <= 64`, URL `<= 2048`), validates finite `price >= 0` and non-negative integer `stock`/`minStock` (`400`), and ignores `ownerId`, `isActive`, `deletedAt`, `_id`, `tags`, and `status`.
+- **`PUT /api/products/:id` (`updateProduct`)**: Allowlists only `name`, `description`, `price`, `category`, `sku`, `minStock`, and `images`/`imageUrl`/`image`/`req.file`. **Never** reads `stock`, `ownerId`, `isActive`, `deletedAt`, `createdAt`, `updatedAt`, `_id`, `tags`, or `status` from `req.body`. Stock changes happen solely via `/api/inventory/:productId/restock` or `/adjust` (the product edit page shows stock read-only: `"Change stock from the Inventory page (Restock or Adjust)"`).
+- *(Legacy `PUT /api/inventory/:productId` and `updateStock` were removed in Batch 8.4.)*
 
-### 5.5 Low-Stock Threshold Boundary Notes (`<` Backend vs. `<=` Owner UI)
+### 5.5 Unified Low-Stock Threshold Rule (`stock <= minStock`)
 
-- **Backend strict `< minStock`**:
-  - `inventoryController.js` (`isLowStock`, `getLowStock` `$lt: ["$stock", "$minStock"]`, and `adjustStock` crossing `newStock < prevProduct.minStock`).
-  - `productController.js` (`isLowStock`: `product.stock < product.minStock`).
-  - `analyticsController.js` (`lowStockCount`: `$stock > 0 && $stock < $minStock`; `noStockCount`: `$stock <= 0`; `healthyCount`: `$stock >= $minStock`).
-- **Owner Frontend inclusive `<= minStock`**:
-  - `frontend/app/owner/page.tsx` (`lowStockItems`): `p.stock <= p.minStock`.
-  - `frontend/app/owner/inventory/page.tsx` (`lowStockCount` KPI and `"Low Stock"` table badge): `item.stock > 0 && item.stock <= item.minStock`.
-- **Operational effect**: When a product has `stock === minStock` (and `stock > 0`), backend analytics and notification rules classify it as healthy/above threshold, while the Owner Dashboard and Inventory pages display it under low-stock warnings.
+- **Single shared helper**: Both `backend/src/utils/inventory.js` and `frontend/lib/inventory.ts` export `isLowStock(stock, minStock)` returning `stock <= minStock` for finite numbers.
+- **Backend usage**:
+  - `inventoryController.js` (`getInventory` `isLowStock` flag, `getLowStock` list, and `adjustStock` crossing check).
+  - `productController.js` (`createProduct` and `updateProduct` `product-stock-low` alerts, wrapped in non-fatal `try/catch`).
+  - `analyticsController.js` (`summarizeProductStock`: `noStockCount` = `stock <= 0`, `lowStockCount` = `stock > 0 && isLowStock(stock, minStock)`, `healthyCount` = `stock > 0 && !isLowStock(stock, minStock)`).
+- **Frontend usage**:
+  - `frontend/app/owner/page.tsx` (`lowStockItems` uses `isLowStock(p.stock, p.minStock)`).
+  - `frontend/app/owner/inventory/page.tsx` (`lowStockCount` KPI and `"Low Stock"` table badge use `item.stock > 0 && isLowStock(item.stock, item.minStock)`).
+  - `frontend/app/owner/products/page.tsx` (status badge uses `isLowStock(stock, minStock)`).
 
 ---
 
@@ -299,18 +302,31 @@ Endpoint: `DELETE /api/auth/account` (requires `authenticateToken` and `accountS
     - **Never** exposed on `/api/auth/*` endpoints (`register`, `login`, `/me`) and **never blocks** Business Owner registration or Admin approval (displayed as informational guidance in `PendingUserCard.tsx`).
 - **Delivery Agent**:
   - Starts with `status: "pending"`.
+  - Drivers join **only** through registration (`/register`) and wait for Admin KYC approval (`DeliveryAgent` model, `/owner/delivery/add`, and `POST /api/delivery-agents` were removed in Batch 9.1). `GET /api/delivery-agents` lists only `User` records with `role: "Delivery Agent"`, `status: "approved"`, and `isActive: true`.
   - Required uploaded documents: `aadhaar` and `drivingLicense` (JPEG, PNG, WebP, or PDF; max `5 MB`; magic-byte validated; stored on Cloudinary).
 
-### 7.3 Admin Approval and Rejection Gates (`adminController.js`)
+### 7.3 Login, Pending/Rejected Accounts, Profile GSTIN, and Admin Approval/Rejection Gates (`authController.js`, `adminController.js`)
 
+- **`login` (`POST /api/auth/login`)**:
+  - Verifies password **first** using `bcrypt.compare` (running one comparison against `DUMMY_PASSWORD_HASH` if the email does not exist or has no password).
+  - Unknown email, wrong password, wrong role, or `Admin` role/account all return the identical `400` `{ message: "Invalid Credentials" }` with no token.
+  - Only after valid credentials + matching non-Admin role: soft-deleted accounts (`isActive === false`) return `403` `"Account has been deleted"`; `pending` and `rejected` non-Customer accounts return `403` with `{ message, status, token, user }` so `/awaiting_approval` can poll `GET /api/auth/me`; `authenticateToken` rejects unapproved tokens (`403` `"Account not approved"`) on every route except `GET /api/auth/me` (`authenticateTokenAllowUnapproved`).
+- **`updateCurrentUser` (`PUT /api/auth/me`)**:
+  - Requires active `approved` user via `authenticateToken`. Accepts only personal fields (`fullName`, optional/clearable `phone` validated for 10-15 digits after stripping leading `+`, spaces, and dashes, `businessName`, `defaultAddress` where `latitude: null` / `longitude: null` clears coordinates cleanly, and `businessAddress` for non-Owners).
+  - For `Business Owner` (including `businessAddress`) and `Delivery Agent`, submitting any KYC field (`gstNumber`/`gstin`, `warehouseAddress`, `documents`, `aadhaar`, `drivingLicense`, `gstCertificate`, `shopLicense`, or URL variants) returns `400 { success: false, message: "Use /api/auth/me/kyc" }`. `Customer` ignores `gstNumber`/`warehouseAddress`/`documents` for UI compatibility.
+- **`updateKycProfile` (`PUT /api/auth/me/kyc`) — KYC Re-Review Rule**:
+  - Restricted via `requireKycRole` (`403` for `Customer`/`Admin` before `profileKycUploadLimiter` and Multer) to approved active `Business Owner` and `Delivery Agent` accounts.
+  - **Active-order lock (`409`) before Cloudinary uploads**: Refuses with `409` BEFORE any `uploadToCloudinary` call if the caller has open active orders (`Delivery Agent`: `assignedAgent` or `claimedBy` in `["assigned", "shipped", "out-for-delivery"]`; `Business Owner`: any order containing the owner's products in `["pending", "assigned", "shipped", "out-for-delivery"]`).
+  - Validates `gstNumber`/`gstin` (`validateGstinFormat`, `""` clears), `warehouseAddress` (requires non-empty `fullAddress` and rebuilds coordinates cleanly to prevent admin location-review soft-locks), `businessAddress` (clears old warehouse coordinates/subfields), and role-specific uploads via `validateUploadedFiles` + `uploadToCloudinary` (`aadhaar`, `gstCertificate`, `shopLicense` for Owner; `aadhaar`, `drivingLicense` for Agent).
+  - Transitions `user.status` to `"pending"`, clears `applicationRejectionReason`, sets touched document/`warehouseAddress` statuses to `"pending"`, and triggers `/awaiting_approval` until re-approved by an Admin. Frontend `/owner/profile` and `/delivery/profile` show a mandatory confirmation dialog before submission.
 - **`approveUser` (`PATCH /api/admin/approve/:id`) - F2 Gate**:
   - `Business Owner`: strictly requires `documents.gstCertificate.status === "approved"` AND `documents.shopLicense.status === "approved"`, AND `warehouseAddress.status === "approved"` (rejecting `rejected` or non-`approved` location with `400`). On success, sets `user.status = "approved"` and `warehouseAddress.isVerified = true`.
   - `Delivery Agent`: strictly requires `documents.aadhaar.status === "approved"` AND `documents.drivingLicense.status === "approved"` (`400` otherwise).
   - Sends approval email via Brevo SMTP (logs warning if email fails without rolling back approval).
 - **`rejectUser` (`PATCH /api/admin/reject/:id`)**:
+  - Target account must have role in `KYC_MANAGED_ROLES` (`["Business Owner", "Delivery Agent"]`); non-KYC roles (`Customer`, `Admin`) immediately return `400` without modifying status or sending email.
   - Requires every role-required document (`[gstCertificate, shopLicense]` for Business Owner; `[aadhaar, drivingLicense]` for Delivery Agent) to already have status `"approved"` or `"rejected"` (`400` `"Review all documents before rejecting the user"`). Note: backend `rejectUser` does not check `warehouseAddress.status`.
-  - Requires non-empty `rejectionReason` (`400`).
-  - Sets `user.status = "rejected"` and `user.applicationRejectionReason = rejectionReason`; sends rejection email (non-fatal on SMTP failure).
+  - Requires non-empty string `rejectionReason` (`400`, trimmed). Sets `user.status = "rejected"` and `user.applicationRejectionReason = trimmedReason`; sends rejection email (non-fatal on SMTP failure).
 - **`updateDocumentStatus` (`PATCH /api/admin/:id/document`)**:
   - Validates `documentName` in `["aadhaar", "gstCertificate", "shopLicense", "drivingLicense"]`, ensures `documents[documentName].path` is non-empty (`400`), accepts `status` in `["approved", "rejected"]`, and requires `rejectionReason` when `"rejected"`.
 - **`updateLocationStatus` (`PATCH /api/admin/:id/location`)**:
@@ -329,26 +345,26 @@ Endpoint: `DELETE /api/auth/account` (requires `authenticateToken` and `accountS
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `order-placed` | `orderController.createOrder` (`"created"`) | Customer, Business Owner | Yes | Yes | No | Agent allowlist expects `"order-created"`, not `"order-placed"` |
 | `order-created` | None (legacy read mapping) | - | Yes | Yes (normalized to `order-placed`) | Yes | Legacy type retained in read allowlists |
-| `order-assigned` | `deliveryController.assignOrder` (`"assigned"`) | Business Owner, Delivery Agent | Yes | No | Yes | `createOrderEventNotifications` explicitly sets `customerId: null` |
-| `order-accepted` | None (template exists in `notificationService.js`) | - | No | No | No | Defined in `templates`, no controller caller |
+| `order-assigned` | `deliveryController.assignOrder` & `updateDeliveryStatus("assigned")` (`"assigned"`) | Business Owner, Delivery Agent | Yes | No | Yes | `createOrderEventNotifications` explicitly sets `customerId: null` (safely via `.toObject()`) |
+| `order-accepted` | None (template exists in `notificationService.js`) | - | No | No | No | Defined in `templates`, never emitted |
 | `order-shipped` | `deliveryController.acceptOrder`, `addOrderToBatch`, `updateDeliveryStatus("shipped")` | Customer, Business Owner | Yes | Yes | Yes | `includeAgent` is `false` in `createOrderEventNotifications` |
-| `order-claimed` | `deliveryController.claimOrder` (`"claimed"`) | Customer, Business Owner, Delivery Agent | No | No | No | Written to DB, but omitted from all `NOTIFICATION_TYPES_BY_ROLE` read sets (`bulkClaimOrders` does not emit) |
-| `pickup-reached` / `customer-reached` | `deliveryController.reachedWarehouse`, `reachedCustomer` | None | - | - | - | Passed to `createOrderEventNotifications`, but missing from `templates` so returns `[]` |
-| `customer-verified` | `deliveryController.verifyCustomerOtp` (`"verified"`) | Customer, Business Owner, Delivery Agent | No | No | No | Written to DB, but omitted from all `NOTIFICATION_TYPES_BY_ROLE` read sets |
+| `order-claimed` | `deliveryController.claimOrder` (`"claimed"`) | Customer, Business Owner, Delivery Agent | Yes | Yes | Yes | Included in all 3 allowlists (`bulkClaimOrders` does not emit) |
+| `pickup-reached` / `customer-reached` / `pending` / `out-for-delivery` | `deliveryController.reachedWarehouse`, `reachedCustomer`, `updateDeliveryStatus` | None | - | - | - | Passed to `createOrderEventNotifications`, but missing from `templates` so returns `[]` |
+| `customer-verified` | `deliveryController.verifyCustomerOtp` (`"verified"`) | Customer, Business Owner, Delivery Agent | Yes | Yes | Yes | Included in all 3 allowlists |
 | `order-delivered` | `deliveryController.updateDeliveryStatus("delivered")` | Customer, Business Owner | Yes | Yes | Yes | `verifyCustomerOtp` does not emit `"order-delivered"` directly |
 | `order-completed` | `deliveryController.updateDeliveryStatus("completed")` | Customer, Business Owner | Yes | Yes | Yes | `includeAgent` is `false` |
 | `order-cancelled` | `orderController.deleteOrder`, `deliveryController.updateDeliveryStatus("cancelled")` | Customer, Business Owner, Delivery Agent (if assigned) | Yes | Yes | Yes | `cancelOpenOrders` during account deletion does not emit notifications |
 | `product-added` | `productController.createProduct` | Business Owner | Yes | No | No | Created via `createRoleNotification` |
 | `product-updated` | `productController.updateProduct` | Business Owner | Yes | No | No | Created via `createRoleNotification` |
-| `product-stock-low` | `productController.createProduct`/`updateProduct`, `inventoryController.adjustStock` (and `updateStock` subject to quirk) | Business Owner | Yes | No | No | Emitted on `< minStock` threshold crossing |
-| `delivery-agent-added` | `deliveryAgentController.createDeliveryAgent` | Business Owner | Yes | No | No | Created via `createRoleNotification` |
-| `otp-resent` | None | - | Yes | Yes | Yes | Present in all three read allowlists; no emitter implemented |
+| `product-stock-low` | `productController.createProduct`/`updateProduct`, `inventoryController.adjustStock` | Business Owner | Yes | No | No | Emitted on `stock <= minStock` threshold (`isLowStock`) |
+| `delivery-agent-added` | None (`createDeliveryAgent` removed in Batch 9.1) | - | Yes | No | No | Retained additively in Owner read allowlist; no longer emitted |
+| `otp-resent` | None | - | Yes | Yes | Yes | Present in all three read allowlists; never emitted |
 
 ---
 
 ## 9. Rate Limits (`backend/src/middleware/rateLimiter.js`)
 
-All 11 limiters use `express-rate-limit` (default in-memory store), `standardHeaders: true`, `legacyHeaders: false`, and a uniform `429` JSON response `{ success: false, message: "Too many requests. Please try again in a few minutes." }`.
+All 12 limiters use `express-rate-limit` (default in-memory store), `standardHeaders: true`, `legacyHeaders: false`, and a uniform `429` JSON response `{ success: false, message: "Too many requests. Please try again in a few minutes." }`.
 
 | Limiter | Applied Route(s) | Window Default (Env Override) | Max Default (Env Override) | Key Generator | Extra Options |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -360,6 +376,7 @@ All 11 limiters use `express-rate-limit` (default in-memory store), `standardHea
 | `verifyOtpIpLimiter` | `POST /api/auth/register/verify-otp` | `15m` (`RATE_LIMIT_VERIFY_OTP_WINDOW_MS`) | `20` (`RATE_LIMIT_VERIFY_OTP_IP_MAX`) | `ipKeyGenerator(req.ip)` | - |
 | `verifyOtpEmailLimiter` | `POST /api/auth/register/verify-otp` | `15m` (`RATE_LIMIT_VERIFY_OTP_WINDOW_MS`) | `10` (`RATE_LIMIT_VERIFY_OTP_EMAIL_MAX`) | `otp_verify:${email}` (or IP fallback) | - |
 | `registerUploadLimiter` | `POST /api/auth/register` | `60m` (`RATE_LIMIT_REGISTER_UPLOADS_WINDOW_MS`) | `5` (`RATE_LIMIT_REGISTER_UPLOADS_MAX`) | `ipKeyGenerator(req.ip)` | Runs before Multer |
+| `profileKycUploadLimiter` | `PUT /api/auth/me/kyc` | `60m` | `10` | `kyc_upload:${getVerifiedUserId(req)}` | Runs after `authenticateToken` and `requireKycRole`, before Multer |
 | `accountSensitiveLimiter` | `PUT /api/auth/me/password`, `DELETE /api/auth/account` | `15m` (`RATE_LIMIT_ACCOUNT_SENSITIVE_WINDOW_MS`) | `10` (`RATE_LIMIT_ACCOUNT_SENSITIVE_MAX`) | `acct:${getVerifiedUserId(req)}` | Runs after `authenticateToken` |
 | `deliveryOtpGenerateLimiter` | `POST /api/deliveries/orders/:orderId/generate-otp` | `15m` (`RATE_LIMIT_DELIVERY_OTP_GEN_WINDOW_MS`) | `6` (`RATE_LIMIT_DELIVERY_OTP_GEN_MAX`) | `del_gen:${getVerifiedUserId(req)}:${req.params.orderId \|\| "unknown"}` | Per-order isolation |
 | `deliveryOtpVerifyLimiter` | `POST /api/deliveries/orders/:orderId/verify-customer` | `15m` (`RATE_LIMIT_DELIVERY_OTP_VERIFY_WINDOW_MS`) | `10` (`RATE_LIMIT_DELIVERY_OTP_VERIFY_MAX`) | `del_verify:${getVerifiedUserId(req)}:${req.params.orderId \|\| "unknown"}` | Per-order isolation |

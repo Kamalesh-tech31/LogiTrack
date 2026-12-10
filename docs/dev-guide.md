@@ -1,6 +1,6 @@
 # LogiTrack Developer Guide
 
-Verified on 2026-12-07 against commit 85cbd62 (reflects committed history plus uncommitted Batches 2-6 working-tree updates).
+Verified on 2026-12-10 against last commit 3a778e3 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
 
 ---
 
@@ -9,10 +9,12 @@ Verified on 2026-12-07 against commit 85cbd62 (reflects committed history plus u
 ### Backend (`backend/`)
 - **Module System & Runtime**: CommonJS (`"type": "commonjs"` in `backend/package.json`). Use `require(...)` and `module.exports`. Verified runtime is Node.js `v22.20.0` (`nodemailer@^10.6.3` requires Node `>=20.0.0`).
 - **Framework & ODM**: Express `^5.3.0` and Mongoose `^9.13.2`.
+- **Shared Email Sender Helper (`backend/src/utils/emailTemplate.js`)**: Exports `resolveMailFrom()` for `adminController.js` (`const MAIL_FROM = process.env.MAIL_FROM;`) and `registrationOtpService.js`, while `deliveryOtpService.js` reads `process.env.MAIL_FROM` directly at the Brevo transporter level (falling back to `GMAIL_USER`). If `MAIL_FROM` is unset at send time, one `console.warn` per process is logged without throwing or leaking credentials. Always configure `MAIL_FROM` in `backend/.env` to a sender verified in Brevo.
 - **Entrypoint Split**:
   - `backend/src/app.js`: Pure Express application builder (no `dotenv.config()`, no `connectDB()`, no `app.listen()`). Configures `trust proxy`, `corsConfig`, `helmet()`, `1mb` body limits, `globalLimiter`, `requestLogger`, `/health`, `/`, 13 mounted API routers, a JSON 404 handler, and `errorHandler`.
   - `backend/src/server.js` (wrapped by `backend/server.js`): Loads `dotenv`, resolves `PORT` (`Number(process.env.PORT || 5000)`, while `backend/.env.example` sets `PORT=8000`), calls `connectDB()`, and binds `app.listen(PORT, "0.0.0.0")`.
-- **Lowercase `product.js` Filename Caution**: The Mongoose Product model lives at `backend/src/models/product.js` (lowercase `p`), unlike `User.js`, `Order.js`, `Notification.js`, `InventoryHistory.js`, `LocationUpdate.js`, `DeliveryAgent.js`, and `RegistrationOtp.js`. On Windows NTFS (case-insensitive), `require("../models/Product")` appears to work locally, but on Linux/Vercel/Render containers (case-sensitive), it fails with `MODULE_NOT_FOUND`. Always import `../models/product` with lowercase `p`.
+- **Lowercase `product.js` Filename Caution**: The Mongoose Product model lives at `backend/src/models/product.js` (lowercase `p`), unlike `User.js`, `Order.js`, `Notification.js`, `InventoryHistory.js`, `LocationUpdate.js`, and `RegistrationOtp.js`. On Windows NTFS (case-insensitive), `require("../models/Product")` appears to work locally, but on Linux/Vercel/Render containers (case-sensitive), it fails with `MODULE_NOT_FOUND`. Always import `../models/product` with lowercase `p`; `backend/tests/case-sensitivity.test.js` verifies all relative `require()` calls against `fs.readdirSync`.
+- **Shared Low-Stock Helper (`backend/src/utils/inventory.js`)**: Exports `isLowStock(stock, minStock)` returning `stock <= minStock` for finite numbers, used consistently across `inventoryController.js`, `analyticsController.js`, and `productController.js`.
 - **Shared GSTIN Utility (`backend/src/utils/gstin.js`)**: Exports `GSTIN_FORMAT_REGEX`, `normalizeGstin`, `validateGstinFormat` (enforces 15-character Indian GSTIN structure without blocking registration on check digit), `computeGstinCheckDigit` (GSTN Luhn mod-36), and `verifyGstinCheckDigit` (surfaced as informational `gstFormatValid` / `checkDigitValid` flags in `adminController.js`).
 
 ### Frontend (`frontend/`)
@@ -26,10 +28,12 @@ Verified on 2026-12-07 against commit 85cbd62 (reflects committed history plus u
   - `frontend/components/customer/TwoStageDeliveryMap.tsx` dynamically imports `frontend/components/customer/TwoStageDeliveryMapInner.tsx`.
   - `frontend/components/delivery/BulkTwoStageDeliveryMap.tsx` dynamically imports `frontend/components/delivery/BulkTwoStageDeliveryMapInner.tsx`.
   - `frontend/components/delivery/MapLocationPicker.tsx` dynamically imports `frontend/components/delivery/MapLocationPickerInner.tsx`.
-- **Central API Client (`frontend/lib/api.ts`)**: All backend calls go through `apiRequest<T>(path, init)`, which targets `API_BASE_URL` (`process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"`), injects `Authorization: Bearer <token>` from `localStorage.getItem("token")`, skips `Content-Type: application/json` when `init.body` is `FormData`, unwraps `json.data` when `"data" in json`, throws `Error` from `{ message | error }` on non-2xx responses, and clears `localStorage` auth keys (`token`, `role`, `user`, `userId`, `userName`, `userEmail`) + redirects to `/register` when an `/api/admin*` request receives `401`.
+- **Central API Client (`frontend/lib/api.ts`) & Session Helper (`frontend/lib/session.ts`)**: All backend calls go through `apiRequest<T>(path, init)`, which targets `API_BASE_URL` (`process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"`), injects `Authorization: Bearer <token>` from `localStorage.getItem("token")`, skips `Content-Type: application/json` when `init.body` is `FormData`, unwraps `json.data` when `"data" in json`, throws `Error` (with `.status` attached) from `{ message | error }` on non-2xx responses, delegates HTTP `401` (except `/api/auth/login`, `/api/auth/register`, and its OTP routes) to `handleUnauthorized()` (clearing all 7 session keys and redirecting to `/login` or `/register`), and delegates HTTP `403` `"Account not approved"` to `handleAccountNotApproved()` (redirecting to `/awaiting_approval` without logging out).
+- **Role Guards (`frontend/components/common/RoleGuard.tsx`)**: Client-side portal layouts (`customer/layout.tsx`, `owner/layout.tsx`, `delivery/layout.tsx`) wrap children in `<RoleGuard allowedRoles={[...]}>`, showing a loading spinner until verified so protected content never flashes, redirecting missing tokens to `/login` and wrong roles (including `Admin`) to their role home (`/customer`, `/owner`, `/delivery/dashboard`, `/admin`). (`AdminRoleRedirect.tsx` was folded into `RoleGuard.tsx`.)
 - **Shared Frontend Domain Helpers**:
   - `frontend/lib/orderCode.ts`: Exports `formatOrderCode(orderId, fallbackId)` which strips `deliv_`, `track_`, and `#` prefixes and formats `#` + uppercase last 6 characters (falling back to `_id`, or `#------` if both are empty).
   - `frontend/lib/gstin.ts`: Exports `GSTIN_FORMAT_REGEX`, `normalizeGstin`, and `validateGstinFormat` matching the backend 15-character structural rules for Business Owner registration.
+  - `frontend/lib/inventory.ts`: Exports `isLowStock(stock, minStock)` (`stock <= minStock`) matching `backend/src/utils/inventory.js`.
   - `frontend/lib/cart.ts`: User-scoped `localStorage` cart (`customerCart:<userId>`) with stock clamping helpers.
   - `frontend/lib/passwordValidation.ts`: Client password strength checks matching `authController.js`.
 
@@ -49,8 +53,8 @@ Follow this checklist whenever adding or modifying an endpoint:
    - Never modify `Product` stock or claim/cancel orders with a read-then-save pattern; use conditional atomic `findOneAndUpdate` filters (`stock: { $gte: quantity }`, `assignedAgent: null`, etc.).
 
 2. **Define the route (`backend/src/routes/`)**:
-   - Apply authentication (`authenticateToken` or `authenticateAdmin`). Do not rely on client-side checks alone.
-   - Apply role guards where required (`isBusinessOwner(req.user)`, `isDeliveryAgent(req.user)`, or explicit `req.user.role === "Customer"` / `"Admin"` checks). Remember `authenticateToken` does not verify `user.status === "approved"`.
+   - Apply authentication (`authenticateToken` or `authenticateAdmin`; never `authenticateTokenAllowUnapproved` outside `GET /api/auth/me`). Do not rely on client-side checks alone.
+   - Apply role guards where required (`isBusinessOwner(req.user)`, `isDeliveryAgent(req.user)`, or explicit `req.user.role === "Customer"` / `"Admin"` checks). Note `authenticateToken` now enforces `user.status === "approved"` (`403` otherwise).
    - Enforce per-record ownership in MongoDB queries (`ownerId: req.user.id`, `customerId: req.user.id`, or `assignedAgent: userId`) so users cannot read or mutate other tenants' records by guessing ObjectIds.
    - If the route accepts file uploads, mount the Multer instance (`documentUpload` or `productImageUpload` from `backend/src/config/multer.js`) followed immediately by `validateUploadedFiles(...)` from `backend/src/middleware/validateUpload.js`.
    - If the route is sensitive (OTP, login, account deletion/password change, heavy upload), attach a rate limiter from `backend/src/middleware/rateLimiter.js` *before* upload parsing or *after* `authenticateToken` (depending on whether the limiter keys on IP/email or `req.user`).
@@ -84,7 +88,14 @@ Run commands inside `C:\Users\Digit\LogiTrack\frontend`. (On Windows PowerShell 
   cd C:\Users\Digit\LogiTrack\frontend
   npm.cmd run build
   ```
-  Executes `next build --no-lint` (and `next.config.mjs` sets `eslint: { ignoreDuringBuilds: true }` and `images: { unoptimized: true }`).
+  Executes `next build --no-lint` (produces 36 static pages / 34 route entries after removing `/owner/delivery/add`, and `next.config.mjs` sets `eslint: { ignoreDuringBuilds: true }` and `images: { unoptimized: true }`).
+
+- **Import Case-Sensitivity Check (Linux Deploy Safety)**:
+  ```powershell
+  cd C:\Users\Digit\LogiTrack\frontend
+  npm.cmd run check:case
+  ```
+  Runs `node scripts/check-import-case.mjs` (plain Node, zero dependencies) verifying every relative and `@/` import across `app/`, `components/`, and `lib/` matches exact on-disk casing via `fs.readdirSync`.
 
 - **Known ESLint 9 Flat-Config Limitation (`frontend/eslint.config.mjs`)**:
   `frontend/package.json` installs `eslint: "^9"` (`9.39.4`) alongside `eslint-config-next: "15.5.29"`. However, `frontend/eslint.config.mjs` passes legacy `.eslintrc` options (`extends: ["next/core-web-vitals", "next/typescript"]`, `ignorePatterns: [...]`) into ESLint 9's `defineConfig(...)`, and a legacy `frontend/.eslintignore` file is still present. Running `npm run lint` / `eslint .` fails with `ESLintIgnoreWarning` and `TypeError: Plugin "next" not found.` until `eslint.config.mjs` is migrated to ESLint 9 flat config (via `FlatCompat` from `@eslint/eslintrc` or Next 16's native flat config).
@@ -101,11 +112,12 @@ npm.cmd test
 ```
 
 - **How `jest.config.js` isolates tests**:
-  - `scripts.test` in `backend/package.json` runs `jest --runInBand`.
+  - `scripts.test` in `backend/package.json` runs `jest --runInBand` (`11` suites, `89` tests passing across `characterization.test.js`, `fixes.test.js`, `inventory.test.js`, `gstin.test.js`, `batch7.test.js`, `batch8.test.js`, `mailfrom.test.js`, `batch9.test.js`, `case-sensitivity.test.js`, `featureB.test.js`, and `featureC.test.js`).
   - `backend/jest.config.js` configures `testEnvironment: "node"`, `testMatch: ["<rootDir>/tests/**/*.test.js"]`, `testTimeout: 30000`, `clearMocks: true`, `setupFiles: ["<rootDir>/tests/env.js"]`, and `setupFilesAfterEnv: ["<rootDir>/tests/setup.js"]`.
   - `tests/env.js` runs before any app/model import: sets `NODE_ENV="test"`, sets an ephemeral `JWT_SECRET`, raises rate-limit max thresholds, sets dummy SMTP vars, and runs `delete process.env.MONGO_URI; delete process.env.MONGODB_URI;`.
   - `tests/setup.js` mocks `nodemailer`, starts an isolated in-memory `MongoMemoryServer`, asserts the connection URI starts with `mongodb://127.0.0.1` or `mongodb://localhost` (and never `mongodb+srv://`), deletes all collection documents in `beforeEach`, and disconnects/stops MongoMemoryServer in `afterAll`.
   - Because `src/app.js` does not load `dotenv` or call `connectDB()`, backend tests **never** load `.env` and **never** touch MongoDB Atlas.
+  - Also run the `require()` smoke test across every `.js` file under `backend/src/` except `server.js` (`54` modules loaded, `0` failures) and `node --check` on modified backend files.
 
 ---
 
@@ -118,8 +130,8 @@ Do not modify the components below without full test coverage and end-to-end rev
    - Softening this filter or switching to `findById` + `save` opens a double-stock-restoration race condition (two concurrent `DELETE` requests restoring inventory twice) or lets customers cancel already claimed/in-transit orders. Note also `req.body?.reason` uses optional chaining because `DELETE` calls frequently omit a body.
 
 2. **`createOrder` Stock Deduction & Rollback (`backend/src/controllers/orderController.js`)**:
-   - Atomically decrements each item via `Product.findOneAndUpdate({ _id: productId, stock: { $gte: quantity }, isActive: true }, { $inc: { stock: -quantity } })`.
-   - Because standalone MongoDB / `MongoMemoryServer` does not rely on replica-set multi-document transactions here, the loop manually compensates (`$inc: { stock: rolledItem.quantity }`) for every previously decremented item if any subsequent item fails validation or stock checks. Removing or reordering that rollback loop corrupts inventory on multi-item checkout failures. Also note `ownerId` is derived from the first product in `items`.
+   - Atomically decrements each item via `Product.findOneAndUpdate({ _id: productId, stock: { $gte: quantity }, isActive: true }, { $inc: { stock: -quantity } })` and tracks every reserved item in `reservedItems`.
+   - Wraps everything from the first reservation through `order.save()` in a `try/catch`; on any validation/stock/owner/user/save failure, `rollbackReservedItems` splices `reservedItems` upfront and increments `$inc: { stock: rolledItem.quantity }` at most once per reserved item before passing errors to `next(err)`. Post-save `createOrderEventNotifications` runs in its own `try/catch` (warning log only) so notification errors never trigger stock rollback or fail a `201` order. Also note `ownerId` is derived from the first product in `items`.
 
 3. **`claimOrder` (`backend/src/controllers/deliveryController.js`)**:
    - Requires finite `latitude` and `longitude` coordinates in `req.body`, enforces `BATCH_CAP = 10` across active orders (`assigned`, `shipped`, `out-for-delivery`), and atomically sets assignment (`$or: [{ assignedAgent: null }, { assignedAgent: userId }]`, `status: { $nin: terminalStatuses }`) so two drivers cannot win the same order.
@@ -153,9 +165,9 @@ Do not modify the components below without full test coverage and end-to-end rev
    - Enforces `multer.memoryStorage()` and strict caps (`5 MB` x 4 files, `64` parts for KYC documents; `3 MB` x 1 file, `61` parts for product images; max `60` non-file fields at `100 KB` each).
    - Tightly coupled to `validateUpload.js`, `uploadToCloudinary.js` (`upload_stream` on `file.buffer`), and `errorHandler.js` (`LIMIT_FILE_SIZE` -> `413`). Increasing limits recklessly risks Node heap exhaustion under concurrent uploads; keeping `registerUploadLimiter` *before* `documentUpload` in `authRoutes.js` prevents unauthenticated upload flooding from buffering files into RAM.
 
-10. **`authenticateToken` (`backend/src/middleware/authenticateToken.js`)**:
-    - Verifies JWT signature, fetches live `User` omitting `password`, rejects `isActive === false` (`401`), and populates `req.user` (`req.user.id = user._id.toString()`).
-    - **Delicate caveats**: Does NOT check `user.status === "approved"` (and `POST /api/auth/login` issues a token for `"pending"` non-Customer accounts before checking password so `/awaiting_approval` can poll `/api/auth/me`). Therefore, `authenticateToken` alone does not enforce approval or role authorization. Also note it returns `403` on JWT verification errors and `401` on missing/deleted users.
+10. **`authenticateToken` & `authenticateTokenAllowUnapproved` (`backend/src/middleware/authenticateToken.js`)**:
+    - Built from `createAuthenticateMiddleware({ allowUnapproved })`: verifies Bearer JWT signature (`401` `{ message: "Invalid or expired token" }` on invalid/expired/malformed tokens), fetches live `User` omitting `password`, rejects missing/`isActive === false` users (`401`), enforces `user.status === "approved"` when `allowUnapproved === false` (`403` `{ message: "Account not approved", status }`), and populates `req.user` (`req.user.id = user._id.toString()`).
+    - **Delicate caveat**: Only `GET /api/auth/me` uses `authenticateTokenAllowUnapproved` (for `/awaiting_approval` status polling); every other non-admin authenticated route uses `authenticateToken` so pending and rejected accounts cannot access protected APIs.
 
 11. **`authenticateAdmin` (`backend/src/middleware/authenticateAdmin.js`)**:
     - Verifies JWT signature, fetches live `User`, rejects `isActive === false` (`401`), and strictly requires `user.role === "Admin"` (`403`) and `user.status === "approved"` (`403`).

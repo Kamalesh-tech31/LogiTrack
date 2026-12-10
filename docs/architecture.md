@@ -1,14 +1,14 @@
 # LogiTrack System Architecture
 
-Verified on 2026-12-07 against commit 85cbd62 (including uncommitted Batches 2-5 working-tree changes across backend controllers, models, services, and Next.js 15 frontend routes).
+Verified on 2026-12-10 against last commit 3a778e3 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
 
 ---
 
 ## 1. High-Level Stack Summary
 
-- **Frontend (`frontend/`)**: Next.js `15.5.29` (App Router, React 19, Tailwind CSS v4, Radix UI, Recharts, Leaflet / `react-leaflet`, `react-hot-toast`). Holds JWT and role/user metadata in browser `localStorage` and invokes backend APIs via `frontend/lib/api.ts` (`NEXT_PUBLIC_API_URL`, default `http://localhost:8000`).
+- **Frontend (`frontend/`)**: Next.js `15.5.29` (App Router, React 19, Tailwind CSS v4, Radix UI, Recharts, Leaflet / `react-leaflet`, `react-hot-toast`). Holds JWT and role/user metadata in browser `localStorage` managed via `frontend/lib/session.ts` (`clearSession`, `setSession`, `handleUnauthorized`), enforces client portal routing with `RoleGuard` (`frontend/components/common/RoleGuard.tsx`), and invokes backend APIs via `frontend/lib/api.ts` (`NEXT_PUBLIC_API_URL`, default `http://localhost:8000`).
 - **Backend (`backend/`)**: Node.js CommonJS with Express `5.3.0`, Mongoose `9.13.2`, JWT (`jsonwebtoken`), `bcryptjs`, `helmet`, `cors`, `express-rate-limit`, `multer` `2.5.0` (memory storage + magic-byte inspection), `cloudinary`, and `nodemailer` `10.6.3`. Server default port is `5000` (`PORT`).
-- **Database (`backend/src/models/`)**: MongoDB / MongoDB Atlas storing 8 Mongoose models: `User`, `Product`, `Order`, `InventoryHistory`, `LocationUpdate`, `Notification` (24h TTL), `RegistrationOtp` (expiry TTL), and `DeliveryAgent`.
+- **Database (`backend/src/models/`)**: MongoDB / MongoDB Atlas storing 7 Mongoose models: `User`, `Product`, `Order`, `InventoryHistory`, `LocationUpdate`, `Notification` (24h TTL), and `RegistrationOtp` (expiry TTL). (`DeliveryAgent` was removed in Batch 9.1.)
 - **External Integrations**:
   - **Cloudinary**: KYC document uploads (`aadhaar`, `drivingLicense`, `gstCertificate`, `shopLicense`) and product images (`logitrack/products`).
   - **Brevo SMTP Relay (`smtp-relay.brevo.com:2525`)** for registration/admin OTPs and KYC approvals/rejections, plus Gmail / generic SMTP fallback for delivery handover OTPs in `deliveryOtpService.js`.
@@ -169,7 +169,43 @@ sequenceDiagram
 
 ---
 
-## 5. Admin Email-Code Login Sequence Diagram
+## 5. User Login Flow (Including Pending, Rejected, and Unapproved Token Rules)
+
+```mermaid
+sequenceDiagram
+    participant U as "Browser (/login -> /awaiting_approval)"
+    participant API as "Express Auth API"
+    participant MW as "authenticateToken / AllowUnapproved"
+    participant DB as "MongoDB (User)"
+
+    U->>API: POST /api/auth/login (email, password, role)
+    API->>DB: Lookup User by normalized email
+    API->>API: Single bcrypt.compare (uses DUMMY_PASSWORD_HASH if user missing or Admin)
+
+    alt Unknown email, wrong password, wrong role, or Admin
+        API-->>U: 400 Invalid Credentials (no token)
+    else Inactive account (isActive === false)
+        API-->>U: 403 Account has been deleted
+    else Approved user (or Customer auto-healed)
+        API-->>U: 200 Login Successful (token, user)
+        U->>U: setSession() stores token, role, userRole, userId, userName, userEmail
+    else Non-Customer pending or rejected
+        API-->>U: 403 (status pending/rejected, token, user)
+        U->>U: Pending routes to /awaiting_approval; rejected shows toast
+    end
+
+    U->>MW: GET /api/auth/me (Bearer token) via authenticateTokenAllowUnapproved
+    MW->>DB: Verify JWT (401 on invalid/expired) + active User (401 on missing/deleted)
+    MW-->>U: 200 OK (allows pending/rejected status polling)
+
+    U->>MW: Any other protected route (Bearer pending/rejected token)
+    MW->>DB: Verify JWT + active User + status === approved
+    MW-->>U: 403 Account not approved (status)
+```
+
+---
+
+## 6. Admin Email-Code Login Sequence Diagram
 
 ```mermaid
 sequenceDiagram
@@ -201,21 +237,21 @@ sequenceDiagram
 
 ---
 
-## 6. Backend API Surface Overview (`backend/src/app.js`)
+## 7. Backend API Surface Overview (`backend/src/app.js`)
 
 | Mount Prefix | Auth / Role Middleware | Key Capabilities |
 | :--- | :--- | :--- |
 | `/health`, `/` | Public (`globalLimiter` skips `/health`) | Liveness probe and uptime metadata |
-| `/api/auth` | Public OTP/login/register (rate-limited); `authenticateToken` for `/me`, `/me/password`, `/account` | Gmail OTP verification, registration + Multer/Cloudinary KYC upload, login, profile/password update, soft account deletion (`F1`) |
+| `/api/auth` | Public OTP/login/register (rate-limited); `authenticateTokenAllowUnapproved` on `GET /me`; `authenticateToken` (`status === "approved"`) on `PUT /me`, `PUT /me/kyc`, `PUT /me/password`, `DELETE /account` | Gmail OTP verification, registration + Multer/Cloudinary KYC upload, password-first login, separated personal vs. KYC-re-review profile updates, soft account deletion (`F1`) |
 | `/api/customer/products` | Public | Active in-stock catalog listing and active product detail lookup |
 | `/api/customer/orders` | `authenticateToken` | Customer-scoped order summary and detail lookup |
 | `/api/delivery` | `authenticateToken` + relationship check | Customer/Owner/Agent two-stage delivery tracking (`getDeliveryByOrderId`) |
 | `/api/customer/analytics` | `authenticateToken` | 6-month customer order and spend summary |
-| `/api/products` | `authenticateToken` + `isBusinessOwner` | SKU generation, Cloudinary product image upload, CRUD + soft-delete |
-| `/api/orders` | `authenticateToken` (plus role checks inside handlers) | Customer order creation (`$gte` stock reservation), scoped listing, atomic cancellation (`deleteOrder`) |
-| `/api/inventory` | `authenticateToken` + `isBusinessOwner` | Inventory list, low-stock query, history, atomic `restock`, `adjust`, and legacy `PUT` |
+| `/api/products` | `authenticateToken` + `isBusinessOwner` | SKU generation, Cloudinary product image upload, allowlisted create/update + soft-delete |
+| `/api/orders` | `authenticateToken` (plus role checks inside handlers) | Customer order creation (`$gte` stock reservation + full rollback), scoped listing, Business Owner `/business`, atomic cancellation (`deleteOrder`) |
+| `/api/inventory` | `authenticateToken` + `isBusinessOwner` | Inventory list (`isLowStock` flag), low-stock query (`stock <= minStock`), history, atomic `restock` and `adjust` |
 | `/api/deliveries` | `authenticateToken` (plus Agent/Owner checks) | Dashboard, earnings, history, single/bulk claims (`F3`), nearby search, stages, GPS telemetry, handover OTPs |
-| `/api/delivery-agents` | `authenticateToken` + `isBusinessOwner` | Driver directory (`User`) and legacy `DeliveryAgent` creation |
-| `/api/analytics` | `authenticateToken` + `isBusinessOwner` | Revenue, 30-day growth, delivered counts, and stock health buckets |
+| `/api/delivery-agents` | `authenticateToken` + `isBusinessOwner` | Approved, active `Delivery Agent` directory from `User` (`GET` only) |
+| `/api/analytics` | `authenticateToken` + `isBusinessOwner` | Delivered-only revenue & 30-day growth (`deliveredAt` fallback `updatedAt`), order counts, stock health (`stock <= minStock`) |
 | `/api/notifications` | `authenticateToken` | Last-24h role-allowlisted notification feed (max 5) and read-state updates |
-| `/api/admin` | `authenticateAdmin` (`role === "Admin"`, `status === "approved"`) | `/me`, KYC queues (`/pending`, `/approved`, `/rejected`), document/location decisions, approve (`F2`), reject, stats |
+| `/api/admin` | `authenticateAdmin` (`role === "Admin"`, `status === "approved"`) | `/me`, KYC queues (`/pending`, `/approved`, `/rejected`), document/location decisions, approve (`F2`), guarded reject, stats |
