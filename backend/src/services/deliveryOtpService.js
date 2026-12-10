@@ -76,7 +76,7 @@ function getEmailTransporter() {
           pass: process.env.BREVO_PASS,
         },
       }),
-      from: `"LogiTrack Delivery" <${process.env.GMAIL_USER || "logitrack862@gmail.com"}>`,
+      from: process.env.MAIL_FROM || ((globalThis.__logitrackMailFromWarned || ((globalThis.__logitrackMailFromWarned = true), console.warn("[Mail] MAIL_FROM is not set in environment; email sending may fail in Brevo without a verified sender."))), process.env.GMAIL_USER ? `"LogiTrack Delivery" <${process.env.GMAIL_USER}>` : undefined),
     };
   }
 

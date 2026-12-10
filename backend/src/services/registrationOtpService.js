@@ -44,7 +44,10 @@ function getRegistrationTokenSecret() {
   return secret;
 }
 
-const { buildRegistrationOtpEmail } = require("../utils/emailTemplate");
+const {
+  buildRegistrationOtpEmail,
+  resolveMailFrom,
+} = require("../utils/emailTemplate");
 
 function buildOtpEmailHtml(otp, expiryMinutes) {
   return buildRegistrationOtpEmail(otp, expiryMinutes);
@@ -128,7 +131,7 @@ async function upsertOtpDocument(email) {
     });
 
     const result = await transporter.sendMail({
-      from: "LogiTrack <logitrack862@gmail.com>",
+      from: resolveMailFrom(),
       to: normalizedEmail,
       subject: "Your LogiTrack verification code",
       html: buildOtpEmailHtml(otp, OTP_EXPIRY_MINUTES),

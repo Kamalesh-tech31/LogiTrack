@@ -464,10 +464,37 @@ function buildPasswordResetEmail(user, resetUrl, expiryMinutes = 30) {
   });
 }
 
+function warnIfMailFromUnset() {
+  if (!globalThis.__logitrackMailFromWarned) {
+    globalThis.__logitrackMailFromWarned = true;
+    console.warn(
+      "[Mail] MAIL_FROM is not set in environment; outbound Brevo emails require a verified MAIL_FROM sender address.",
+    );
+  }
+}
+
+function resolveMailFrom(capturedDefault) {
+  const runtime =
+    typeof process.env.MAIL_FROM === "string"
+      ? process.env.MAIL_FROM.trim()
+      : "";
+  if (runtime) {
+    return runtime;
+  }
+  const captured =
+    typeof capturedDefault === "string" ? capturedDefault.trim() : "";
+  if (captured) {
+    return captured;
+  }
+  warnIfMailFromUnset();
+  return undefined;
+}
+
 module.exports = {
   buildRegistrationOtpEmail,
   buildDeliveryOtpEmail,
   buildAccountApprovedEmail,
   buildAccountRejectedEmail,
   buildPasswordResetEmail,
+  resolveMailFrom,
 };

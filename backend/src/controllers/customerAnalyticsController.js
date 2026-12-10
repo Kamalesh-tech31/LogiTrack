@@ -1,5 +1,8 @@
 const Order = require("../models/Order")
 
+const EXCLUDED_ORDER_STATUSES = new Set(["cancelled", "failed", "returned"])
+const SPENDING_STATUSES = new Set(["delivered", "completed"])
+
 function getMonthKey(date) {
   const year = date.getFullYear()
   const month = String(date.getMonth() + 1).padStart(2, "0")
@@ -17,7 +20,11 @@ function getMonthLabel(monthKey) {
 async function buildCustomerAnalyticsSummary(userId) {
   const orders = await Order.find({ customerId: userId }).sort({ createdAt: 1 })
 
-  const totalOrders = orders.length
+  const activeOrders = orders.filter((order) => {
+    const status = String(order.status || "").toLowerCase()
+    return !EXCLUDED_ORDER_STATUSES.has(status)
+  })
+  const totalOrders = activeOrders.length
   const deliveredOrders = orders.filter((order) => {
     const status = String(order.status || "").toLowerCase()
     return status === "delivered"
@@ -35,7 +42,10 @@ async function buildCustomerAnalyticsSummary(userId) {
     return status === "shipped" || status === "out-for-delivery"
   }).length
 
-  const totalSpending = orders.reduce((sum, order) => sum + Number(order.totalPrice || 0), 0)
+  const totalSpending = orders.reduce((sum, order) => {
+    const status = String(order.status || "").toLowerCase()
+    return SPENDING_STATUSES.has(status) ? sum + Number(order.totalPrice || 0) : sum
+  }, 0)
 
   const monthlyMap = new Map()
   const spendingMap = new Map()
@@ -48,16 +58,30 @@ async function buildCustomerAnalyticsSummary(userId) {
     ["delivered", 0],
     ["completed", 0],
     ["cancelled", 0],
+    ["failed", 0],
+    ["returned", 0],
   ])
 
   orders.forEach((order) => {
-    const createdAt = new Date(order.createdAt || order.updatedAt || Date.now())
-    const monthKey = getMonthKey(createdAt)
-    monthlyMap.set(monthKey, (monthlyMap.get(monthKey) || 0) + 1)
-    spendingMap.set(monthKey, (spendingMap.get(monthKey) || 0) + Number(order.totalPrice || 0))
-
     const status = String(order.status || "pending").toLowerCase()
     statusMap.set(status, (statusMap.get(status) || 0) + 1)
+
+    if (!EXCLUDED_ORDER_STATUSES.has(status)) {
+      const createdAt = new Date(order.createdAt || order.updatedAt || Date.now())
+      const monthKey = getMonthKey(createdAt)
+      monthlyMap.set(monthKey, (monthlyMap.get(monthKey) || 0) + 1)
+    }
+
+    if (SPENDING_STATUSES.has(status)) {
+      const spendDate = new Date(
+        order.deliveredAt || order.updatedAt || order.createdAt || Date.now()
+      )
+      const spendMonthKey = getMonthKey(spendDate)
+      spendingMap.set(
+        spendMonthKey,
+        (spendingMap.get(spendMonthKey) || 0) + Number(order.totalPrice || 0)
+      )
+    }
   })
 
   const lastSixMonths = []

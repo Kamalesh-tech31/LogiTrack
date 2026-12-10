@@ -2,14 +2,7 @@ const mongoose = require("mongoose");
 const Product = require("../models/product");
 const InventoryHistory = require("../models/InventoryHistory");
 const { createRoleNotification } = require("../services/notificationService");
-
-function isLowStock(product) {
-  return (
-    typeof product.stock === "number" &&
-    typeof product.minStock === "number" &&
-    product.stock < product.minStock
-  );
-}
+const { isLowStock } = require("../utils/inventory");
 
 // Fetch inventory overview
 exports.getInventory = async (req, res, next) => {
@@ -23,7 +16,10 @@ exports.getInventory = async (req, res, next) => {
       success: true,
       count: products.length,
       totalItems,
-      data: products,
+      data: products.map((p) => ({
+        ...p.toObject(),
+        isLowStock: isLowStock(p.stock, p.minStock),
+      })),
     });
   } catch (err) {
     next(err);
@@ -33,11 +29,11 @@ exports.getInventory = async (req, res, next) => {
 // Fetch low stock items
 exports.getLowStock = async (req, res, next) => {
   try {
-    const low = await Product.find({
+    const products = await Product.find({
       ownerId: req.user.id,
       isActive: true,
-      $expr: { $lt: ["$stock", "$minStock"] },
     }).select("name stock minStock");
+    const low = products.filter((p) => isLowStock(p.stock, p.minStock));
     res.json({ success: true, count: low.length, data: low });
   } catch (err) {
     next(err);
@@ -51,78 +47,6 @@ exports.getHistory = async (req, res, next) => {
       .select("productId productName type action quantity previousStock newStock note details timestamp createdAt");
 
     res.json({ success: true, count: entries.length, data: entries });
-  } catch (err) {
-    next(err);
-  }
-};
-// Update stock levels (set or delta)
-exports.updateStock = async (req, res, next) => {
-  try {
-    const { productId } = req.params;
-    const { set, delta } = req.body;
-    const product = await Product.findOne({
-      _id: productId,
-      ownerId: req.user.id,
-    });
-    if (!product)
-      return res
-        .status(404)
-        .json({ success: false, message: "Product not found" });
-
-    let action;
-    let quantity = 0;
-
-    if (typeof set === "number" && !isNaN(set)) {
-      if (set < 0)
-        return res
-          .status(400)
-          .json({ success: false, message: "Stock quantity cannot be negative" });
-      quantity = set - product.stock;
-      action = `Set stock to ${set}`;
-      product.stock = set;
-    } else if (typeof delta === "number" && !isNaN(delta)) {
-      if (delta <= 0)
-        return res
-          .status(400)
-          .json({ success: false, message: "Restock quantity must be a positive number" });
-      quantity = delta;
-      action = `Restocked ${delta}`;
-      product.stock += delta;
-    } else {
-      return res
-        .status(400)
-        .json({ success: false, message: "Valid set or delta positive number is required" });
-    }
-
-    const wasLowStock = isLowStock(product);
-
-    await product.save();
-
-    if (!wasLowStock && isLowStock(product)) {
-      await createRoleNotification({
-        recipient: req.user.id,
-        recipientRole: "Business Owner",
-        type: "product-stock-low",
-        title: "Product stock low",
-        message: `${product.name} is below the minimum stock threshold.`,
-        metadata: {
-          stock: product.stock,
-          minStock: product.minStock,
-          action,
-        },
-      });
-    }
-
-    await InventoryHistory.create({
-      ownerId: req.user.id,
-      productId: product._id,
-      productName: product.name,
-      action,
-      quantity,
-      details: `Inventory stock update via API`,
-    });
-
-    res.json({ success: true, data: product });
   } catch (err) {
     next(err);
   }
@@ -257,22 +181,28 @@ exports.adjustStock = async (req, res, next) => {
     const delta = newStock - previousStock;
 
     if (
-      typeof prevProduct.minStock === "number" &&
-      previousStock >= prevProduct.minStock &&
-      newStock < prevProduct.minStock
+      !isLowStock(previousStock, prevProduct.minStock) &&
+      isLowStock(newStock, prevProduct.minStock)
     ) {
-      await createRoleNotification({
-        recipient: req.user.id,
-        recipientRole: "Business Owner",
-        type: "product-stock-low",
-        title: "Product stock low",
-        message: `${prevProduct.name} is below the minimum stock threshold.`,
-        metadata: {
-          stock: newStock,
-          minStock: prevProduct.minStock,
-          action: `Adjusted stock to ${newStock}`,
-        },
-      });
+      try {
+        await createRoleNotification({
+          recipient: req.user.id,
+          recipientRole: "Business Owner",
+          type: "product-stock-low",
+          title: "Product stock low",
+          message: `${prevProduct.name} is below the minimum stock threshold.`,
+          metadata: {
+            stock: newStock,
+            minStock: prevProduct.minStock,
+            action: `Adjusted stock to ${newStock}`,
+          },
+        });
+      } catch (notifyErr) {
+        console.warn(
+          "[adjustStock] Notification creation failed:",
+          notifyErr?.message || notifyErr
+        );
+      }
     }
 
     const now = new Date();

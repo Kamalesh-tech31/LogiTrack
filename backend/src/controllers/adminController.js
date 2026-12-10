@@ -3,6 +3,7 @@ const nodemailer = require("nodemailer");
 const {
     buildAccountApprovedEmail,
     buildAccountRejectedEmail,
+    resolveMailFrom,
 } = require("../utils/emailTemplate");
 const {
     validateGstinFormat,
@@ -18,6 +19,7 @@ const transporter = nodemailer.createTransport({
         pass: process.env.BREVO_PASS,
     },
 });
+const MAIL_FROM = process.env.MAIL_FROM;
 
 
 
@@ -222,7 +224,7 @@ const approveUser = async (req, res) => {
 
         try {
             await transporter.sendMail({
-                from: "LogiTrack <logitrack862@gmail.com>",
+                from: resolveMailFrom(MAIL_FROM),
                 to: user.email,
                 subject: "LogiTrack Account Approved",
                 html: buildAccountApprovedEmail(user),
@@ -247,7 +249,7 @@ const approveUser = async (req, res) => {
 const rejectUser = async (req, res) => {
     try {
         const { id } = req.params;
-        const { rejectionReason } = req.body;
+        const { rejectionReason } = req.body || {};
 
         const user = await User.findById(id);
 
@@ -257,26 +259,30 @@ const rejectUser = async (req, res) => {
             });
         }
 
-       
+        if (!KYC_MANAGED_ROLES.includes(user.role)) {
+            return res.status(400).json({
+                message: "Only Business Owner and Delivery Agent accounts can be rejected",
+            });
+        }
 
         let docs = [];
 
         if (user.role === "Business Owner") {
             docs = [
-                user.documents.gstCertificate,
-                user.documents.shopLicense,
+                user.documents?.gstCertificate,
+                user.documents?.shopLicense,
             ];
         }
         else if (user.role === "Delivery Agent") {
             docs = [
-                user.documents.aadhaar,
-                user.documents.drivingLicense,
+                user.documents?.aadhaar,
+                user.documents?.drivingLicense,
             ];
         }
 
         // Every document must be reviewed first
         const allReviewed = docs.every(
-            (doc) => doc.status === "approved" || doc.status === "rejected"
+            (doc) => doc?.status === "approved" || doc?.status === "rejected"
         );
 
         if (!allReviewed) {
@@ -286,14 +292,15 @@ const rejectUser = async (req, res) => {
         }
 
 
-        if (!rejectionReason || !rejectionReason.trim()) {
+        if (typeof rejectionReason !== "string" || !rejectionReason.trim()) {
             return res.status(400).json({
                 message: "Rejection reason is required",
             });
         }
 
+        const trimmedReason = rejectionReason.trim();
         user.status = "rejected";
-        user.applicationRejectionReason = rejectionReason;
+        user.applicationRejectionReason = trimmedReason;
 
         await user.save();
 
@@ -301,10 +308,10 @@ const rejectUser = async (req, res) => {
 
         try {
             await transporter.sendMail({
-                from: "LogiTrack <logitrack862@gmail.com>",
+                from: resolveMailFrom(MAIL_FROM),
                 to: user.email,
                 subject: "LogiTrack Account Rejected",
-                html: buildAccountRejectedEmail(user, rejectionReason),
+                html: buildAccountRejectedEmail(user, trimmedReason),
             });
         } catch (emailError) {
             console.warn("Rejection notification email could not be sent:", emailError.message);

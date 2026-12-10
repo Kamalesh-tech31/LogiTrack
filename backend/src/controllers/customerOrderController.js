@@ -37,6 +37,8 @@ exports.getAllOrders = async (req, res) => {
       amount: order.totalPrice,
       status: order.status === "completed" ? "delivered" : order.status,
       date: order.createdAt,
+      cancelledAt: order.cancelledAt || null,
+      cancellationReason: order.cancellationReason || null,
       items: (order.items || []).map((it) => ({
         product: (it.product && (it.product.name || it.product.title)) || null,
         quantity: it.quantity,

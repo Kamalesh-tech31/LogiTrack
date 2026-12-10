@@ -345,21 +345,75 @@ describe("Inventory Restock, Adjust, Concurrency & History API (4.6)", () => {
     expect(dbProduct.stock).toBe(14);
   });
 
-  it("preserves legacy PUT /api/inventory/:productId behavior with default legacy type", async () => {
+  it("returns 404 on removed PUT /api/inventory/:productId and covers restock, adjust boundary (stock === minStock), and GET /api/inventory/low", async () => {
     const owner = await createBusinessOwner();
-    const product = await createProduct(owner.user._id, { stock: 10 });
+    const product = await createProduct(owner.user._id, {
+      name: "Boundary Valve",
+      stock: 10,
+      minStock: 5,
+    });
 
-    const res = await request(app)
+    const putRes = await request(app)
       .put(`/api/inventory/${product._id}`)
       .set("Authorization", `Bearer ${owner.token}`)
       .send({ delta: 5 });
 
-    expect(res.status).toBe(200);
-    expect(res.body.data.stock).toBe(15);
+    expect(putRes.status).toBe(404);
 
-    const entry = await InventoryHistory.findOne({ productId: product._id });
-    expect(entry.type).toBe("legacy");
-    expect(entry.quantity).toBe(5);
+    const restockRes = await request(app)
+      .post(`/api/inventory/${product._id}/restock`)
+      .set("Authorization", `Bearer ${owner.token}`)
+      .send({ quantity: 5, note: "Supplier delivery" });
+
+    expect(restockRes.status).toBe(200);
+    expect(restockRes.body.data.product.stock).toBe(15);
+
+    const restockEntry = await InventoryHistory.findOne({
+      productId: product._id,
+      type: "restock",
+    });
+    expect(restockEntry).toBeTruthy();
+    expect(restockEntry.quantity).toBe(5);
+    expect(restockEntry.previousStock).toBe(10);
+    expect(restockEntry.newStock).toBe(15);
+
+    const adjustRes = await request(app)
+      .post(`/api/inventory/${product._id}/adjust`)
+      .set("Authorization", `Bearer ${owner.token}`)
+      .send({ newStock: 5, reason: "Cycle count at minStock boundary" });
+
+    expect(adjustRes.status).toBe(200);
+    expect(adjustRes.body.data.product.stock).toBe(5);
+
+    const adjustEntry = await InventoryHistory.findOne({
+      productId: product._id,
+      type: "adjustment",
+    });
+    expect(adjustEntry).toBeTruthy();
+    expect(adjustEntry.quantity).toBe(-10);
+    expect(adjustEntry.previousStock).toBe(15);
+    expect(adjustEntry.newStock).toBe(5);
+
+    const lowNotifs = await Notification.find({
+      recipient: owner.user._id,
+      type: "product-stock-low",
+    });
+    expect(lowNotifs).toHaveLength(1);
+
+    const lowRes = await request(app)
+      .get("/api/inventory/low")
+      .set("Authorization", `Bearer ${owner.token}`);
+
+    expect(lowRes.status).toBe(200);
+    expect(lowRes.body.count).toBe(1);
+    expect(lowRes.body.data.map((p) => p._id)).toContain(product._id.toString());
+
+    const invRes = await request(app)
+      .get("/api/inventory")
+      .set("Authorization", `Bearer ${owner.token}`);
+
+    expect(invRes.status).toBe(200);
+    expect(invRes.body.data[0].isLowStock).toBe(true);
   });
 });
 
@@ -471,7 +525,7 @@ describe("Batch 4 Backend Integration (4.1, 4.2, 4.4)", () => {
       isActive: false,
     });
 
-    // Active/in-progress/completed orders in last 30 days: pending(100) + out-for-delivery(200) + completed(300) = 600
+    // Active orders in last 30 days: pending(100), out-for-delivery(200), completed(300 - only delivered/completed count toward revenue)
     await createOrder({
       customer: customer.user,
       owner: owner.user,
@@ -535,7 +589,7 @@ describe("Batch 4 Backend Integration (4.1, 4.2, 4.4)", () => {
     });
     await mongoose.model("Order").collection.updateOne(
       { _id: prevOrder._id },
-      { $set: { createdAt: fortyDaysAgo } }
+      { $set: { createdAt: fortyDaysAgo, deliveredAt: fortyDaysAgo } }
     );
 
     const res = await request(app)
@@ -546,13 +600,16 @@ describe("Batch 4 Backend Integration (4.1, 4.2, 4.4)", () => {
     expect(res.body.success).toBe(true);
     expect(res.body.data).toEqual(
       expect.objectContaining({
-        totalRevenue: 800,
+        totalRevenue: 500,
         totalOrders: 4,
-        last30Revenue: 600,
+        totalDeliveredOrders: 2,
+        last30Revenue: 300,
         last30Orders: 3,
+        last30DeliveredOrders: 1,
         prev30Revenue: 200,
         prev30Orders: 1,
-        salesGrowthPercent: 200,
+        prev30DeliveredOrders: 1,
+        salesGrowthPercent: 50,
         totalProducts: 3,
         healthyCount: 1,
         lowStockCount: 1,

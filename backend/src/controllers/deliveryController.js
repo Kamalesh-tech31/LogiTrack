@@ -16,6 +16,34 @@ const {
 
 const BATCH_CAP = 10;
 const PROXIMITY_RADIUS_KM = 5;
+const TERMINAL_ORDER_STATUSES = [
+  "completed",
+  "delivered",
+  "failed",
+  "returned",
+  "cancelled",
+];
+
+function buildDriverAvailableOrdersFilter() {
+  return {
+    status: { $nin: TERMINAL_ORDER_STATUSES },
+    $and: [
+      { $or: [{ assignedAgent: null }, { assignedAgent: { $exists: false } }] },
+      { $or: [{ claimedBy: null }, { claimedBy: { $exists: false } }] },
+    ],
+  };
+}
+
+function rejectIfTerminalOrder(res, order) {
+  if (TERMINAL_ORDER_STATUSES.includes(order.status)) {
+    res.status(409).json({
+      success: false,
+      message: `Order is already in terminal status: ${order.status}`,
+    });
+    return true;
+  }
+  return false;
+}
 
 function formatDuration(ms) {
   if (ms <= 0) return "0m";
@@ -156,9 +184,7 @@ function mapOrderToRecord(o, requester = null) {
   const isClaimable = Boolean(
     !o.assignedAgent &&
       !o.claimedBy &&
-      !["completed", "delivered", "failed", "returned", "cancelled"].includes(
-        o.status,
-      ),
+      !TERMINAL_ORDER_STATUSES.includes(o.status),
   );
 
   return {
@@ -189,6 +215,8 @@ function mapOrderToRecord(o, requester = null) {
     customerVerified: isCustomerVerified,
     verifiedAt: o.verifiedAt || null,
     claimedAt: o.claimedAt || null,
+    cancelledAt: o.cancelledAt || null,
+    cancellationReason: o.cancellationReason || null,
     batchId: o.batchId || null,
     sequenceOrder: o.sequenceOrder || null,
     hasActiveOtp: Boolean(
@@ -211,17 +239,10 @@ const getAllDeliveries = async (req, res, next) => {
     if (!user) return res.status(401).json({ message: "Unauthorized" });
 
     const filter = {};
-    const terminalStatuses = [
-      "completed",
-      "delivered",
-      "failed",
-      "returned",
-      "cancelled",
-    ];
     if (status) {
       filter.status = status;
     } else {
-      filter.status = { $nin: terminalStatuses };
+      filter.status = { $nin: TERMINAL_ORDER_STATUSES };
     }
 
     if (owner === "true") {
@@ -289,17 +310,9 @@ const checkAgentAvailability = async (req, res, next) => {
       return res.status(404).json({ message: "Agent not found" });
     }
 
-    const terminalStatuses = [
-      "completed",
-      "delivered",
-      "failed",
-      "returned",
-      "cancelled",
-    ];
-
     const activeOrders = await Order.find({
       assignedAgent: agentId,
-      status: { $nin: terminalStatuses },
+      status: { $nin: TERMINAL_ORDER_STATUSES },
     })
       .populate("items.product", "name price images")
       .populate("customerId", "fullName email phone phoneNumber")
@@ -479,6 +492,8 @@ const reachedWarehouse = async (req, res, next) => {
         .json({ success: false, message: "Assigned order not found" });
     }
 
+    if (rejectIfTerminalOrder(res, order)) return;
+
     // Idempotent check: if already moved to TO_CUSTOMER or beyond, return current state
     if (
       order.deliveryStage === "TO_CUSTOMER" ||
@@ -519,18 +534,11 @@ const reachedWarehouse = async (req, res, next) => {
 
     // If part of a bulk batch, picking up at warehouse completes pickup for ALL orders in this batch
     if (order.batchId) {
-      const terminalStatuses = [
-        "completed",
-        "delivered",
-        "failed",
-        "returned",
-        "cancelled",
-      ];
       await Order.updateMany(
         {
           batchId: order.batchId,
           assignedAgent: userId,
-          status: { $nin: terminalStatuses },
+          status: { $nin: TERMINAL_ORDER_STATUSES },
           deliveryStage: { $in: ["UNCLAIMED", "TO_WAREHOUSE"] },
         },
         {
@@ -597,6 +605,8 @@ const reachedCustomer = async (req, res, next) => {
         .status(404)
         .json({ success: false, message: "Assigned order not found" });
     }
+
+    if (rejectIfTerminalOrder(res, order)) return;
 
     // Idempotent check: if already reached customer or beyond, return current state
     if (
@@ -729,6 +739,8 @@ const assignOrder = async (req, res, next) => {
         .status(403)
         .json({ message: "Not authorized to assign this order" });
     }
+
+    if (rejectIfTerminalOrder(res, order)) return;
 
     const agent = await User.findById(agentId);
     if (!agent || agent.role !== "Delivery Agent") {
@@ -920,20 +932,20 @@ const addOrderToBatch = async (req, res, next) => {
     const order = await Order.findById(orderId);
     if (!order) return res.status(404).json({ message: "Order not found" });
 
-    if (order.assignedAgent && String(order.assignedAgent) !== String(userId)) {
+    if (
+      (order.assignedAgent && String(order.assignedAgent) !== String(userId)) ||
+      (!order.assignedAgent &&
+        order.claimedBy &&
+        String(order.claimedBy) !== String(userId))
+    ) {
       return res.status(403).json({ message: "Order not assigned to you" });
     }
 
-    const terminalStatuses = [
-      "completed",
-      "delivered",
-      "failed",
-      "returned",
-      "cancelled",
-    ];
+    if (rejectIfTerminalOrder(res, order)) return;
+
     const activeOrders = await Order.find({
       assignedAgent: userId,
-      status: { $nin: terminalStatuses },
+      status: { $nin: TERMINAL_ORDER_STATUSES },
       _id: { $ne: order._id },
     });
 
@@ -1028,18 +1040,11 @@ const getNearbyOrders = async (req, res, next) => {
     const refDropLat = Number(refOrder.deliveryAddress?.latitude);
     const refDropLng = Number(refOrder.deliveryAddress?.longitude);
 
-    const terminalStatuses = [
-      "completed",
-      "delivered",
-      "failed",
-      "returned",
-      "cancelled",
-    ];
     const candidates = await Order.find({
       _id: { $ne: refOrder._id },
       assignedAgent: null,
       claimedBy: null,
-      status: { $nin: terminalStatuses },
+      status: { $nin: TERMINAL_ORDER_STATUSES },
     })
       .populate("customerId", "fullName email phone phoneNumber")
       .populate("items.product", "name price images");
@@ -1451,7 +1456,7 @@ const updateDeliveryStatus = async (req, res, next) => {
       return res.status(403).json({ success: false, message: "Access denied" });
     }
     const { id } = req.params;
-    const { status, otp, completionPhoto } = req.body;
+    const { status, otp, completionPhoto } = req.body || {};
 
     let cleanOrderId = String(id || "").replace(/^deliv_/, "").trim();
     let order = null;
@@ -1465,17 +1470,30 @@ const updateDeliveryStatus = async (req, res, next) => {
 
     const userId = user._id || user.id;
 
+    if (order.assignedAgent && String(order.assignedAgent) !== String(userId)) {
+      return res.status(409).json({
+        success: false,
+        message: "Order is assigned to another delivery agent.",
+      });
+    }
+
+    if (
+      !order.assignedAgent &&
+      order.claimedBy &&
+      String(order.claimedBy) !== String(userId)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Order is claimed by another delivery agent.",
+      });
+    }
+
+    if (rejectIfTerminalOrder(res, order)) return;
+
     if (!order.assignedAgent) {
       return res.status(400).json({
         success: false,
         message: "Order is not assigned yet. Orders must be claimed or accepted before updating status.",
-      });
-    }
-
-    if (String(order.assignedAgent) !== String(userId)) {
-      return res.status(409).json({
-        success: false,
-        message: "Order is assigned to another delivery agent.",
       });
     }
 
@@ -1486,7 +1504,6 @@ const updateDeliveryStatus = async (req, res, next) => {
       "out-for-delivery",
       "completed",
       "delivered",
-      "cancelled",
     ];
     if (status && !allowed.includes(status)) {
       return res.status(400).json({ message: "Invalid status" });
@@ -1522,14 +1539,12 @@ const updateDeliveryStatus = async (req, res, next) => {
 
     if (
       order.assignedAgent &&
-      ["completed", "delivered", "cancelled", "returned", "failed"].includes(
-        status,
-      )
+      TERMINAL_ORDER_STATUSES.includes(status)
     ) {
       const activeRemaining = await Order.countDocuments({
         assignedAgent: order.assignedAgent,
         status: {
-          $nin: ["completed", "delivered", "failed", "returned", "cancelled"],
+          $nin: TERMINAL_ORDER_STATUSES,
         },
       });
       if (activeRemaining === 0) {
@@ -1564,7 +1579,7 @@ const getHistoryDeliveries = async (req, res, next) => {
     if (!agentId) return res.status(401).json({ message: "Unauthorized" });
 
     const filter = {
-      status: { $in: ["completed", "delivered", "failed", "returned"] },
+      status: { $in: TERMINAL_ORDER_STATUSES },
       $or: [{ assignedAgent: agentId }, { claimedBy: agentId }],
     };
 
@@ -1599,15 +1614,21 @@ const getDashboard = async (req, res, next) => {
     };
     const completedFilter = { status: { $in: ["completed", "delivered"] } };
     const followUpFilter = { status: "failed" };
+    let pendingClaimFilter;
 
     if (isAgent && agentId) {
       activeFilter.$or = [{ assignedAgent: agentId }, { claimedBy: agentId }];
       completedFilter.$or = [{ assignedAgent: agentId }, { claimedBy: agentId }];
       followUpFilter.$or = [{ assignedAgent: agentId }, { claimedBy: agentId }];
+      pendingClaimFilter = buildDriverAvailableOrdersFilter();
     } else if (user && isBusinessOwner(user) && agentId) {
       activeFilter.ownerId = agentId;
       completedFilter.ownerId = agentId;
       followUpFilter.ownerId = agentId;
+      pendingClaimFilter = {
+        ownerId: agentId,
+        ...buildDriverAvailableOrdersFilter(),
+      };
     } else {
       return res.status(403).json({ success: false, message: "Access denied" });
     }
@@ -1616,6 +1637,7 @@ const getDashboard = async (req, res, next) => {
     const completedDeliveriesCount =
       await Order.countDocuments(completedFilter);
     const followUps = await Order.countDocuments(followUpFilter);
+    const pendingClaimCount = await Order.countDocuments(pendingClaimFilter);
 
     const activeDeliveries = await Order.find(activeFilter)
       .populate("items.product")
@@ -1660,6 +1682,7 @@ const getDashboard = async (req, res, next) => {
         activeDeliveries: activeDeliveriesCount,
         completedDeliveries: completedDeliveriesCount,
         followUps,
+        pendingClaimCount,
         avgEta: avgEtaStr,
         routeUpdates: activeRoutes.length,
         activeRoutes,

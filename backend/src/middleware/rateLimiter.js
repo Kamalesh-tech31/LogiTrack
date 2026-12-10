@@ -205,6 +205,21 @@ const deliveryOtpVerifyLimiter = rateLimit({
   handler: rateLimitResponseHandler,
 });
 
+/**
+ * Profile KYC upload/update limiter:
+ * 10 per hour, keyed by the authenticated user ID.
+ * Runs after authenticateToken so req.user is always verified.
+ */
+const profileKycUploadLimiter = rateLimit({
+  windowMs:
+    Number(process.env.RATE_LIMIT_PROFILE_KYC_WINDOW_MS) || 60 * 60 * 1000,
+  max: Number(process.env.RATE_LIMIT_PROFILE_KYC_MAX) || 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => `kyc_upload:${getVerifiedUserId(req)}`,
+  handler: rateLimitResponseHandler,
+});
+
 module.exports = {
   globalLimiter,
   loginIpLimiter,
@@ -217,4 +232,5 @@ module.exports = {
   accountSensitiveLimiter,
   deliveryOtpGenerateLimiter,
   deliveryOtpVerifyLimiter,
+  profileKycUploadLimiter,
 };

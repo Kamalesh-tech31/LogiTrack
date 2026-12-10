@@ -79,7 +79,7 @@ async function createOrderEventNotifications(order, eventType) {
   // Populate product names from order items
   let populatedOrder = order;
   try {
-    if (!order.items[0]?.product?.name) {
+    if (!order.items?.[0]?.product?.name) {
       const Order = require("../models/Order");
       populatedOrder = await Order.findById(order._id).populate(
         "items.product",
@@ -93,7 +93,7 @@ async function createOrderEventNotifications(order, eventType) {
 
   // Get product names from items
   const productNames =
-    populatedOrder.items
+    populatedOrder?.items
       ?.map((item) => {
         if (typeof item.product === "object" && item.product?.name) {
           return item.product.name;
@@ -180,8 +180,10 @@ async function createOrderEventNotifications(order, eventType) {
   };
 
   if (eventType === "assigned" || eventType === "accepted") {
+    const plainOrder =
+      typeof order.toObject === "function" ? order.toObject() : { ...order };
     return createNotificationForRecipients(
-      { ...order, customerId: null },
+      { ...plainOrder, customerId: null },
       templateWithProductName,
       recipientOptions,
     );
