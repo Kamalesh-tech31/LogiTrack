@@ -37,4 +37,9 @@ const ProductSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+ProductSchema.index({ isActive: 1, deletedAt: 1, createdAt: -1, stock: 1 });
+ProductSchema.index({ isActive: 1, deletedAt: 1, category: 1, createdAt: -1, stock: 1 });
+ProductSchema.index({ isActive: 1, deletedAt: 1, price: 1, stock: 1 });
+ProductSchema.index({ isActive: 1, deletedAt: 1, name: 1 });
+
 module.exports = mongoose.model('Product', ProductSchema);
