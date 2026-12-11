@@ -1,13 +1,13 @@
 # LogiTrack System Architecture
 
-Verified on 2026-12-10 against last commit 3a778e3 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
+Verified on 2026-12-11 against last commit be326d5 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
 
 ---
 
 ## 1. High-Level Stack Summary
 
-- **Frontend (`frontend/`)**: Next.js `15.5.29` (App Router, React 19, Tailwind CSS v4, Radix UI, Recharts, Leaflet / `react-leaflet`, `react-hot-toast`). Holds JWT and role/user metadata in browser `localStorage` managed via `frontend/lib/session.ts` (`clearSession`, `setSession`, `handleUnauthorized`), enforces client portal routing with `RoleGuard` (`frontend/components/common/RoleGuard.tsx`), and invokes backend APIs via `frontend/lib/api.ts` (`NEXT_PUBLIC_API_URL`, default `http://localhost:8000`).
-- **Backend (`backend/`)**: Node.js CommonJS with Express `5.3.0`, Mongoose `9.13.2`, JWT (`jsonwebtoken`), `bcryptjs`, `helmet`, `cors`, `express-rate-limit`, `multer` `2.5.0` (memory storage + magic-byte inspection), `cloudinary`, and `nodemailer` `10.6.3`. Server default port is `5000` (`PORT`).
+- **Frontend (`frontend/`)**: Next.js `15.5.29` (App Router, React 19, Tailwind CSS v4, Radix UI, Recharts, Leaflet / `react-leaflet`, `react-hot-toast`, Node `22.x`). Holds JWT and role/user metadata in browser `localStorage` managed via `frontend/lib/session.ts` (`clearSession`, `setSession`, `handleUnauthorized`), enforces client portal routing with `RoleGuard` (`frontend/components/common/RoleGuard.tsx`), and invokes backend APIs via `frontend/lib/api.ts` using lazy `getApiBaseUrl()` (`NEXT_PUBLIC_API_URL`, falling back to `http://localhost:8000` only in local dev/localhost).
+- **Backend (`backend/`)**: Node.js `22.x` CommonJS (`src/config/env.js` startup validator + graceful `SIGTERM`/`SIGINT` shutdown in `src/server.js`) with Express `5.3.0`, Mongoose `9.13.2`, JWT (`jsonwebtoken`), `bcryptjs`, `helmet`, `cors` (strict allowlist via `FRONTEND_URL`/`CORS_ORIGINS`), `express-rate-limit`, `multer` `2.5.0` (memory storage + magic-byte inspection), `cloudinary`, and `nodemailer` `10.6.3`. Server default port is `5000` (`PORT`).
 - **Database (`backend/src/models/`)**: MongoDB / MongoDB Atlas storing 7 Mongoose models: `User`, `Product`, `Order`, `InventoryHistory`, `LocationUpdate`, `Notification` (24h TTL), and `RegistrationOtp` (expiry TTL). (`DeliveryAgent` was removed in Batch 9.1.)
 - **External Integrations**:
   - **Cloudinary**: KYC document uploads (`aadhaar`, `drivingLicense`, `gstCertificate`, `shopLicense`) and product images (`logitrack/products`).
@@ -243,7 +243,7 @@ sequenceDiagram
 | :--- | :--- | :--- |
 | `/health`, `/` | Public (`globalLimiter` skips `/health`) | Liveness probe and uptime metadata |
 | `/api/auth` | Public OTP/login/register (rate-limited); `authenticateTokenAllowUnapproved` on `GET /me`; `authenticateToken` (`status === "approved"`) on `PUT /me`, `PUT /me/kyc`, `PUT /me/password`, `DELETE /account` | Gmail OTP verification, registration + Multer/Cloudinary KYC upload, password-first login, separated personal vs. KYC-re-review profile updates, soft account deletion (`F1`) |
-| `/api/customer/products` | Public | Active in-stock catalog listing and active product detail lookup |
+| `/api/customer/products` | Public | Filtered/sorted/paginated active product catalog, category counts (`/categories`), and `:id` detail with `sellerName` (`ownerId` stripped) & `related` (`<= 6`) |
 | `/api/customer/orders` | `authenticateToken` | Customer-scoped order summary and detail lookup |
 | `/api/delivery` | `authenticateToken` + relationship check | Customer/Owner/Agent two-stage delivery tracking (`getDeliveryByOrderId`) |
 | `/api/customer/analytics` | `authenticateToken` | 6-month customer order and spend summary |

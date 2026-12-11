@@ -8,8 +8,6 @@ __v0_jsx-dev-runtime.ts
 .v0-trash/
 .vercel/
 
-# Environment variables
-.env*.local
 # dependencies
 /node_modules
 /.pnp
@@ -43,9 +41,6 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*
 !.env.example
-
-# vercel
-.vercel
 
 # typescript
 *.tsbuildinfo

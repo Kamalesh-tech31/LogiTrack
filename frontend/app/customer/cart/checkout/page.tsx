@@ -23,7 +23,7 @@ import { OrderCompletionPill } from "@/components/customer/order-completion-pill
 import { OrderSuccessModal } from "@/components/customer/order-success-modal";
 import { loadCart, removeFromCart, clearCart, CartItem } from "@/lib/cart";
 import {
-  API_BASE_URL,
+  getApiBaseUrl,
   fetchCurrentUser,
   fetchCustomerProductById,
 } from "@/lib/api";
@@ -272,7 +272,7 @@ export default function CartCheckoutPage() {
         saveAsDefaultAddress: saveAsHome,
       };
 
-      const response = await fetch(`${API_BASE_URL}/api/orders`, {
+      const response = await fetch(`${getApiBaseUrl()}/api/orders`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

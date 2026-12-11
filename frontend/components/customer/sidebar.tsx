@@ -187,7 +187,7 @@ export function CustomerSidebar() {
         </div>
 
         {/* Bottom Controls */}
-        <div className="w-full pt-5 mt-4 border-t border-[#2A2B30]/80 flex flex-col items-center space-y-2.5">
+        <div className="w-full pt-5 mt-4 border-t border-[#2A2B30]/80 flex flex-col items-center space-y-2.5 min-w-0">
           <button
             onClick={logout}
             title="Sign Out"
@@ -199,13 +199,13 @@ export function CustomerSidebar() {
             {!collapsed && <span className="truncate">Sign Out</span>}
           </button>
 
-          <div className="w-full text-center">
+          <div className="w-full text-center min-w-0">
             <AccountDeletionDialog
               roleLabel="Customer"
               buttonClassName={`text-center text-[11px] text-[#A1A1AA]/50 hover:text-red-400/90 bg-transparent border-transparent hover:bg-transparent transition-colors cursor-pointer font-medium ${
                 collapsed
-                  ? "w-11 mx-auto text-[9px] p-0 overflow-hidden justify-center"
-                  : "w-full py-0.5 truncate"
+                  ? "min-w-0 w-11 mx-auto text-[9px] p-0 truncate block text-center"
+                  : "min-w-0 w-full py-0.5 truncate"
               }`}
             />
           </div>

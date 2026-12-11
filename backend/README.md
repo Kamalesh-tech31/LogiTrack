@@ -1,28 +1,28 @@
 # LogiTrack Backend
 
-Verified on 2026-12-10 against last commit 3a778e3 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
+Verified on 2026-12-11 against last commit be326d5 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
 
-Node.js (`CommonJS`), Express 5, and Mongoose 9 REST API server powering authentication, OTP registration & admin access, owner catalog & inventory management, customer ordering & tracking, last-mile driver dispatch & OTP handover, analytics, and KYC verification.
+Node.js `22.x` (`engines.node: "22.x"`, `CommonJS`), Express 5, and Mongoose 9 REST API server powering authentication, OTP registration & admin access, owner catalog & inventory management, customer ordering & tracking, last-mile driver dispatch & OTP handover, analytics, and KYC verification.
 
 ---
 
 ## Architecture and Entrypoints
 
 - `backend/server.js` — Root entrypoint wrapper loading `dotenv` and requiring `src/server.js`.
-- `backend/src/server.js` — Loads `dotenv`, resolves `PORT` (`Number(process.env.PORT || 5000)`), connects to MongoDB via `src/config/db.js`, starts HTTP listening on `0.0.0.0`, and exports `app`.
-- `backend/src/app.js` — Pure Express application builder (no `dotenv.config()`, no DB connection, no `app.listen()`) imported by both `src/server.js` and the Jest integration test suite. Configures `trust proxy`, global middleware (`corsConfig`, `helmet()`, `express.json({ limit: "1mb" })`, `express.urlencoded({ extended: true, limit: "1mb" })`, `globalLimiter`, `requestLogger`), `/health`, `/`, all 13 API routers, a JSON 404 handler, and `errorHandler`.
+- `backend/src/server.js` — Skips startup/signals under `NODE_ENV === "test" || JEST_WORKER_ID`. Outside tests, calls `validateEnv(process.env)` (`src/config/env.js`), resolves `PORT` (`Number(process.env.PORT || 5000)`), connects to MongoDB via `src/config/db.js`, starts HTTP listening on `0.0.0.0`, and handles graceful `SIGTERM`/`SIGINT` shutdown (`10s` force exit) plus secret-free `unhandledRejection` / `uncaughtException` logs.
+- `backend/src/app.js` — Pure Express application builder (no `dotenv.config()`, no DB connection, no `app.listen()`) imported by both `src/server.js` and the Jest integration test suite. Configures `app.resolveTrustProxy` (`TRUST_PROXY`), global middleware (`corsConfig`, `helmet()`, `express.json({ limit: "1mb" })`, `express.urlencoded({ extended: true, limit: "1mb" })`, `globalLimiter`, `requestLogger`), `/health` (`200` DB connected / `503` disconnected), `/`, all 13 API routers, a JSON 404 handler, and `errorHandler`.
 
 ---
 
 ## Route Inventory Summary
 
-66 endpoints are registered in `backend/src/app.js`. See [../docs/api.md](../docs/api.md) for complete per-endpoint request/response schemas and auth rules.
+67 endpoints are registered in `backend/src/app.js`. See [../docs/api.md](../docs/api.md) for complete per-endpoint request/response schemas and auth rules.
 
 | Mount Prefix | Router Module | Endpoints | Primary Roles |
 | :--- | :--- | :--- | :--- |
 | `/health`, `/` | `src/app.js` | 2 | Public |
 | `/api/auth` | `src/routes/authRoutes.js` | 9 | Public (`register`, `login`, OTP) & Authenticated (`me`, `me/kyc`, `password`, `account`) |
-| `/api/customer/products` | `src/routes/customerProductRoutes.js` | 2 | Public |
+| `/api/customer/products` | `src/routes/customerProductRoutes.js` | 3 | Public (`GET /` search/filter/paginate, `GET /categories`, `GET /:id` detail + related) |
 | `/api/customer/orders` | `src/routes/customerOrderRoutes.js` | 2 | Authenticated (scoped by `customerId`) |
 | `/api/delivery` | `src/routes/deliveryTrackingRoutes.js` | 1 | Customer, Owner, or Assigned Agent (per-order match; 404 otherwise) |
 | `/api/customer/analytics` | `src/routes/customerAnalyticsRoutes.js` | 1 | Authenticated (scoped by `customerId`) |
@@ -53,7 +53,7 @@ Node.js (`CommonJS`), Express 5, and Mongoose 9 REST API server powering authent
 | :--- | :--- | :--- |
 | `User` | `User.js` | `email` (`unique`), `password`, `role` (`Business Owner`, `Delivery Agent`, `Customer`, `Admin`), `status` (`pending`, `approved`, `rejected`; Customer auto-approved via `pre("save")` hook), `gstNumber`, `warehouseAddress`, `defaultAddress`, `documents` (`aadhaar`, `gstCertificate`, `shopLicense`, `drivingLicense`), `isActive`, `agentStatus`, `deletedAt`. |
 | `Order` | `Order.js` | `orderId` (`unique`, `index`), `customerId`, `ownerId`, `items`, `totalPrice`, `pickupAddress`, `deliveryAddress`, `status` (10-state enum), `deliveryStage` (7-stage enum), `assignedAgent`, `claimedBy`, `batchId`, `sequenceOrder`, `agentLocation`, `customerVerified`, `deliveryOtp` (`codeHash`, `expiresAt`, `attempts`), `cancelledAt`, `cancellationReason`. |
-| `Product` | `product.js` | Note lowercase filename `product.js`. `ownerId`, `name`, `description`, `price`, `images`, `category`, `sku` (`index`), `stock`, `minStock` (default `5`), `isActive`, `deletedAt`. |
+| `Product` | `product.js` | Note lowercase filename `product.js`. `ownerId`, `name`, `description`, `price`, `images`, `category`, `sku` (`index`), `stock`, `minStock` (default `5`), `isActive`, `deletedAt`; plus 4 compound marketplace indexes (`isActive`+`deletedAt` with `createdAt`+`stock`, `category`+`createdAt`+`stock`, `price`+`stock`, `name`). |
 | `InventoryHistory` | `InventoryHistory.js` | `ownerId`, `productId`, `productName`, `type` (`restock`, `adjustment`, `legacy`), `action`, `quantity`, `previousStock`, `newStock`, `note`, `details`, `timestamp`. |
 | `Notification` | `Notification.js` | `recipient`, `recipientRole`, `type`, `title`, `message`, `orderId`, `orderCode`, `metadata`, `isRead`, TTL index `{ createdAt: 1 }` expiring after `86400`s (24h). |
 | `RegistrationOtp` | `RegistrationOtp.js` | `email` (`index`), `otp` (bcrypt hash), `expiresAt`, `verified`, `usedAt`, `attempts`, `resendCount`, `lastSentAt`, `resendWindowStart`, `registrationTokenHash`, TTL index `{ expiresAt: 1 }` (`expireAfterSeconds: 0`). |
@@ -80,7 +80,7 @@ Node.js (`CommonJS`), Express 5, and Mongoose 9 REST API server powering authent
 
 ## Middleware, Rate Limits, Upload Rules, and Error Format
 
-- **Security & Parsing (`src/app.js`)**: `TRUST_PROXY` (defaults to `false`), `corsConfig.js`, `helmet()`, `express.json({ limit: "1mb" })`, `express.urlencoded({ extended: true, limit: "1mb" })`, `requestLogger`.
+- **Security & Parsing (`src/app.js`)**: `TRUST_PROXY` (`app.resolveTrustProxy`, defaults to `false`; set `1` behind Render's proxy), `corsConfig.js` (dynamic `FRONTEND_URL` + `CORS_ORIGINS` allowlist; localhost in non-prod only; `callback(null, false)` on denied origins), `helmet()`, `express.json({ limit: "1mb" })`, `express.urlencoded({ extended: true, limit: "1mb" })`, `requestLogger` (`req.path` only, no query strings).
 - **Rate Limit Tiers (`src/middleware/rateLimiter.js`, in-memory stores; returns HTTP `429` `{ success: false, message: "Too many requests. Please try again in a few minutes." }`)**:
   - `globalLimiter`: `1000 / 15m` (skips `/health`, keyed by verified JWT user ID else IP).
   - `loginIpLimiter` (`30 / 15m`, `skipSuccessfulRequests: true`), `loginAccountLimiter` (`10 / 15m` per IP+email, `skipSuccessfulRequests: true`).
@@ -111,4 +111,4 @@ Node.js (`CommonJS`), Express 5, and Mongoose 9 REST API server powering authent
   - `npm test` — runs `jest --runInBand`
 - Automated Test Suite (`backend/tests/`, `jest.config.js`):
   - Uses `mongodb-memory-server` and `supertest(src/app.js)` with isolated test env vars in `tests/env.js` and `tests/setup.js` — never loads `.env` and never connects to MongoDB Atlas.
-  - Suites (11 suites, 89 passing tests): `characterization.test.js`, `fixes.test.js`, `inventory.test.js`, `gstin.test.js`, `batch7.test.js`, `batch8.test.js`, `mailfrom.test.js`, `batch9.test.js`, `case-sensitivity.test.js`, `featureB.test.js` (personal vs KYC split, 409 lock, admin re-review), and `featureC.test.js` (cancelled-order accounting exclusions & terminal delivery guards).
+  - Suites (13 suites, 116 passing tests): `characterization.test.js`, `fixes.test.js`, `inventory.test.js`, `gstin.test.js`, `batch7.test.js`, `batch8.test.js`, `mailfrom.test.js`, `batch9.test.js`, `case-sensitivity.test.js`, `featureB.test.js`, `featureC.test.js`, `round6.test.js`, and `round7.test.js` (bulk-claim anchor continuation, production CORS allowlist, secret-free logging, `/health` DB readiness, shutdown & startup `env.js` validation, `TRUST_PROXY`, approved/active `assignOrder` gate, and escaped owner product search).

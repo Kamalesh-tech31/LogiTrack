@@ -48,6 +48,39 @@ export interface CustomerProduct {
   images?: string[];
   isActive?: boolean;
   createdAt?: string;
+  sellerName?: string | null;
+  related?: CustomerProduct[];
+}
+
+export type CustomerProductSort = "newest" | "price_asc" | "price_desc" | "name";
+
+export interface CustomerProductsQuery {
+  q?: string;
+  category?: string;
+  minPrice?: number;
+  maxPrice?: number;
+  inStock?: boolean;
+  sort?: CustomerProductSort;
+  page?: number;
+  limit?: number;
+}
+
+export interface PaginatedCustomerProducts {
+  items: CustomerProduct[];
+  total: number;
+  page: number;
+  pages: number;
+  limit: number;
+}
+
+export interface ProductCategoryCount {
+  category: string;
+  count: number;
+}
+
+export interface ProductCategoriesResponse {
+  categories: ProductCategoryCount[];
+  totalProducts: number;
 }
 
 export interface CustomerOrderItem {
@@ -150,8 +183,12 @@ export interface InventoryMutationResult {
   history: InventoryHistoryEntry;
 }
 
-export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+const RAW_NEXT_PUBLIC_API_URL =
+  typeof process.env.NEXT_PUBLIC_API_URL === "string"
+    ? process.env.NEXT_PUBLIC_API_URL.trim().replace(/\/+$/, "")
+    : "";
+
+const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
 export interface DashboardData {
   activeDeliveries: number;
@@ -223,11 +260,27 @@ export interface CustomerAnalyticsSummary {
   }>;
 }
 
-function getApiBaseUrl() {
-  return API_BASE_URL;
+export function getApiBaseUrl(): string {
+  if (RAW_NEXT_PUBLIC_API_URL) {
+    return RAW_NEXT_PUBLIC_API_URL;
+  }
+  if (
+    process.env.NODE_ENV === "production" &&
+    typeof window !== "undefined" &&
+    !LOCAL_HOSTNAMES.has(window.location.hostname)
+  ) {
+    throw new Error(
+      "NEXT_PUBLIC_API_URL is not configured for production deployment.",
+    );
+  }
+  return "http://localhost:8000";
 }
 
-async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+async function apiRequest<T>(
+  path: string,
+  init?: RequestInit,
+  options?: { unwrapData?: boolean },
+): Promise<T> {
   const token =
     typeof window !== "undefined" ? localStorage.getItem("token") : null;
 
@@ -286,7 +339,12 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
     throw new Error("Invalid response received from server. Please try again.");
   }
 
-  if (json && typeof json === "object" && "data" in json) {
+  if (
+    options?.unwrapData !== false &&
+    json &&
+    typeof json === "object" &&
+    "data" in json
+  ) {
     return (json as { data: T }).data;
   }
 
@@ -305,7 +363,62 @@ export async function fetchOrders(search?: string): Promise<CustomerOrderSummary
 }
 
 export async function fetchProducts(): Promise<CustomerProduct[]> {
-  return apiRequest<CustomerProduct[]>("/api/customer/products");
+  const res = await apiRequest<CustomerProduct[] | PaginatedCustomerProducts>(
+    "/api/customer/products?inStock=true&limit=48",
+  );
+  return Array.isArray(res) ? res : (Array.isArray(res?.items) ? res.items : []);
+}
+
+export async function fetchCustomerProducts(
+  query: CustomerProductsQuery = {},
+): Promise<PaginatedCustomerProducts> {
+  const params = new URLSearchParams();
+  if (query.q && query.q.trim()) params.set("q", query.q.trim());
+  if (query.category && query.category.trim()) {
+    params.set("category", query.category.trim());
+  }
+  if (typeof query.minPrice === "number" && Number.isFinite(query.minPrice)) {
+    params.set("minPrice", String(query.minPrice));
+  }
+  if (typeof query.maxPrice === "number" && Number.isFinite(query.maxPrice)) {
+    params.set("maxPrice", String(query.maxPrice));
+  }
+  if (query.inStock) params.set("inStock", "true");
+  if (query.sort) params.set("sort", query.sort);
+  if (typeof query.page === "number" && Number.isFinite(query.page)) {
+    params.set("page", String(query.page));
+  }
+  if (typeof query.limit === "number" && Number.isFinite(query.limit)) {
+    params.set("limit", String(query.limit));
+  }
+  const qs = params.toString();
+  const path = qs ? `/api/customer/products?${qs}` : "/api/customer/products";
+  const res = await apiRequest<CustomerProduct[] | PaginatedCustomerProducts>(path);
+  if (Array.isArray(res)) {
+    return {
+      items: res,
+      total: res.length,
+      page: 1,
+      pages: res.length > 0 ? 1 : 0,
+      limit: res.length || 12,
+    };
+  }
+  return {
+    items: Array.isArray(res?.items) ? res.items : [],
+    total: Number(res?.total || 0),
+    page: Number(res?.page || 1),
+    pages: Number(res?.pages || 0),
+    limit: Number(res?.limit || 12),
+  };
+}
+
+export async function fetchCustomerProductCategories(
+  inStockOnly?: boolean,
+): Promise<ProductCategoriesResponse> {
+  const path = inStockOnly
+    ? "/api/customer/products/categories?inStock=true"
+    : "/api/customer/products/categories";
+  return apiRequest<ProductCategoriesResponse>(path);
 }
 
 export async function fetchCustomerProductById(id: string): Promise<CustomerProduct> {
@@ -699,15 +812,25 @@ export async function bulkClaimOrders(
   data: DeliveryRecord[];
   message: string;
 }> {
-  return apiRequest<any>("/api/deliveries/bulk-claim", {
-    method: "POST",
-    body: JSON.stringify({
-      orderIds,
-      latitude: coords.latitude,
-      longitude: coords.longitude,
-      accuracy: coords.accuracy,
-    }),
-  });
+  return apiRequest<{
+    success: boolean;
+    batchId: string;
+    count: number;
+    data: DeliveryRecord[];
+    message: string;
+  }>(
+    "/api/deliveries/bulk-claim",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        orderIds,
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+        accuracy: coords.accuracy,
+      }),
+    },
+    { unwrapData: false },
+  );
 }
 
 export async function checkAgentAvailability(

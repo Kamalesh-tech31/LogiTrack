@@ -530,7 +530,7 @@ const register = async (req, res) => {
       user: normalizeUserResponse(user),
     });
   } catch (error) {
-    console.log(error);
+    console.error("register error:", error?.message || "Unknown error");
 
     res.status(error.statusCode || 500).json({
       message: error.message,
@@ -618,7 +618,7 @@ const login = async (req, res) => {
       user: normalizeUserResponse(user),
     });
   } catch (error) {
-    console.log(error);
+    console.error("login error:", error?.message || "Unknown error");
 
     res.status(500).json({
       message: error.message,
@@ -846,7 +846,7 @@ const deleteAccount = async (req, res) => {
       role: freshUser.role,
     });
   } catch (error) {
-    console.error("deleteAccount error:", error);
+    console.error("deleteAccount error:", error?.message || "Unknown error");
     return res.status(500).json({ message: error.message });
   }
 };

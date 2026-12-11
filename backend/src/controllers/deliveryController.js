@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const crypto = require("crypto");
 const Order = require("../models/Order");
 const User = require("../models/User");
 const LocationUpdate = require("../models/LocationUpdate");
@@ -16,6 +17,8 @@ const {
 
 const BATCH_CAP = 10;
 const PROXIMITY_RADIUS_KM = 5;
+const isHexObjectId = (id) =>
+  typeof id === "string" && /^[0-9a-fA-F]{24}$/.test(id);
 const TERMINAL_ORDER_STATUSES = [
   "completed",
   "delivered",
@@ -724,9 +727,9 @@ const assignOrder = async (req, res, next) => {
     const user = req.user;
     if (!user) return res.status(401).json({ message: "Unauthorized" });
     const { orderId } = req.params;
-    const { agentId } = req.body;
+    const { agentId } = req.body || {};
 
-    if (!agentId || !mongoose.Types.ObjectId.isValid(agentId)) {
+    if (!isHexObjectId(agentId)) {
       return res.status(400).json({ message: "Valid agentId required" });
     }
 
@@ -743,10 +746,15 @@ const assignOrder = async (req, res, next) => {
     if (rejectIfTerminalOrder(res, order)) return;
 
     const agent = await User.findById(agentId);
-    if (!agent || agent.role !== "Delivery Agent") {
-      return res
-        .status(400)
-        .json({ message: "Agent not found or invalid role" });
+    if (
+      !agent ||
+      agent.role !== "Delivery Agent" ||
+      agent.status !== "approved" ||
+      agent.isActive !== true
+    ) {
+      return res.status(400).json({
+        message: "Target delivery agent must be an approved, active Delivery Agent",
+      });
     }
 
     order.assignedAgent = agent._id;
@@ -1042,9 +1050,10 @@ const getNearbyOrders = async (req, res, next) => {
 
     const candidates = await Order.find({
       _id: { $ne: refOrder._id },
+      status: "pending",
+      deliveryStage: "UNCLAIMED",
       assignedAgent: null,
       claimedBy: null,
-      status: { $nin: TERMINAL_ORDER_STATUSES },
     })
       .populate("customerId", "fullName email phone phoneNumber")
       .populate("items.product", "name price images");
@@ -1178,8 +1187,12 @@ const bulkClaimOrders = async (req, res, next) => {
     if (
       latitude == null ||
       longitude == null ||
-      isNaN(Number(latitude)) ||
-      isNaN(Number(longitude))
+      latitude === "" ||
+      longitude === "" ||
+      typeof latitude === "boolean" ||
+      typeof longitude === "boolean" ||
+      !Number.isFinite(Number(latitude)) ||
+      !Number.isFinite(Number(longitude))
     ) {
       return res.status(400).json({
         message:
@@ -1195,49 +1208,10 @@ const bulkClaimOrders = async (req, res, next) => {
           .filter(Boolean),
       ),
     ];
-    const orders = await Order.find({
-      $or: [
-        {
-          _id: {
-            $in: cleanIds.filter((id) => mongoose.Types.ObjectId.isValid(id)),
-          },
-        },
-        { orderId: { $in: cleanIds } },
-      ],
-    });
-
-    if (orders.length === 0) {
-      return res.status(404).json({ message: "No matching orders found" });
-    }
-
-    const terminalStatuses = [
-      "completed",
-      "delivered",
-      "failed",
-      "returned",
-      "cancelled",
-    ];
-    for (const o of orders) {
-      if (terminalStatuses.includes(o.status)) {
-        return res.status(400).json({
-          message: `Order #${o.orderId || o._id} is already in ${o.status} status`,
-        });
-      }
-      if (o.assignedAgent && String(o.assignedAgent) !== String(userId)) {
-        return res.status(409).json({
-          message: `Order #${o.orderId || o._id} is already assigned to another agent`,
-        });
-      }
-      if (o.status !== "pending") {
-        return res.status(400).json({
-          message: `Order #${o.orderId || o._id} cannot be claimed in '${o.status}' status`,
-        });
-      }
-      if (o.deliveryStage !== "UNCLAIMED" || o.assignedAgent) {
-        return res.status(409).json({
-          message: `Order #${o.orderId || o._id} has already been claimed or is no longer available`,
-        });
-      }
+    if (cleanIds.length === 0) {
+      return res
+        .status(400)
+        .json({ message: "Please provide orderIds to claim" });
     }
 
     const lockKey = String(userId);
@@ -1251,6 +1225,76 @@ const bulkClaimOrders = async (req, res, next) => {
     try {
       await prevLock;
 
+      const orders = await Order.find({
+        $or: [
+          {
+            _id: {
+              $in: cleanIds.filter(isHexObjectId),
+            },
+          },
+          { orderId: { $in: cleanIds } },
+        ],
+      });
+
+      if (orders.length === 0) {
+        return res.status(404).json({ message: "No matching orders found" });
+      }
+
+      const anchorOrders = [];
+      const claimableOrders = [];
+
+      for (const o of orders) {
+        const orderLabel = o.orderId || o._id;
+        if (TERMINAL_ORDER_STATUSES.includes(o.status)) {
+          return res.status(400).json({
+            message: `Order #${orderLabel} is already in ${o.status} status`,
+          });
+        }
+        if (
+          (o.assignedAgent && String(o.assignedAgent) !== String(userId)) ||
+          (o.claimedBy && String(o.claimedBy) !== String(userId))
+        ) {
+          return res.status(409).json({
+            message: `Order #${orderLabel} is already assigned to another agent`,
+          });
+        }
+        if (o.assignedAgent && String(o.assignedAgent) === String(userId)) {
+          if (
+            o.status === "assigned" &&
+            o.deliveryStage === "TO_WAREHOUSE" &&
+            !o.batchId
+          ) {
+            anchorOrders.push(o);
+            continue;
+          }
+          if (o.batchId) {
+            return res.status(409).json({
+              message: `Order #${orderLabel} already belongs to an active batch`,
+            });
+          }
+          return res.status(400).json({
+            message: `Order #${orderLabel} cannot be claimed in '${o.status}' status`,
+          });
+        }
+        if (o.status !== "pending") {
+          return res.status(400).json({
+            message: `Order #${orderLabel} cannot be claimed in '${o.status}' status`,
+          });
+        }
+        if (o.deliveryStage !== "UNCLAIMED") {
+          return res.status(409).json({
+            message: `Order #${orderLabel} has already been claimed or is no longer available`,
+          });
+        }
+        claimableOrders.push(o);
+      }
+
+      if (claimableOrders.length === 0) {
+        return res.status(400).json({
+          message: "Please select at least one pending order to bulk claim",
+        });
+      }
+
       const activeCount = await Order.countDocuments({
         assignedAgent: userId,
         status: { $in: ["assigned", "shipped", "out-for-delivery"] },
@@ -1260,17 +1304,18 @@ const bulkClaimOrders = async (req, res, next) => {
           message: `Batch cap of ${BATCH_CAP} reached. Complete your current active deliveries first.`,
         });
       }
-      if (activeCount + orders.length > BATCH_CAP) {
+      if (activeCount + claimableOrders.length > BATCH_CAP) {
         const remaining = BATCH_CAP - activeCount;
         return res.status(403).json({
-          message: `Cannot claim ${orders.length} orders. You have ${activeCount} active deliveries and can claim at most ${remaining} more (batch cap of ${BATCH_CAP}).`,
+          message: `Cannot claim ${claimableOrders.length} orders. You have ${activeCount} active deliveries and can claim at most ${remaining} more (batch cap of ${BATCH_CAP}).`,
         });
       }
 
-      const batchId = `BD-${Date.now().toString().slice(-6)}`;
+      const batchId = `BD-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString("hex").toUpperCase()}`;
       const agentStart = { lat: Number(latitude), lng: Number(longitude) };
+      const allBatchOrders = [...anchorOrders, ...claimableOrders];
 
-      const stops = orders
+      const stops = allBatchOrders
         .filter(
           (o) =>
             o.deliveryAddress &&
@@ -1285,44 +1330,69 @@ const bulkClaimOrders = async (req, res, next) => {
           lng: Number(o.deliveryAddress.longitude),
         }));
 
-      const warehouseLoc =
-        orders[0]?.pickupAddress?.latitude &&
-        orders[0]?.pickupAddress?.longitude
-          ? {
-              lat: Number(orders[0].pickupAddress.latitude),
-              lng: Number(orders[0].pickupAddress.longitude),
-            }
-          : agentStart;
+      const warehouseOrder = allBatchOrders.find(
+        (o) =>
+          o?.pickupAddress?.latitude != null &&
+          o?.pickupAddress?.longitude != null &&
+          !isNaN(Number(o.pickupAddress.latitude)) &&
+          !isNaN(Number(o.pickupAddress.longitude)),
+      );
+      const warehouseLoc = warehouseOrder
+        ? {
+            lat: Number(warehouseOrder.pickupAddress.latitude),
+            lng: Number(warehouseOrder.pickupAddress.longitude),
+          }
+        : agentStart;
 
       let sequence = stops.map((s) => s.id);
       if (stops.length > 1) {
         sequence = await computeRouteSequenceRoad(warehouseLoc, stops);
       }
 
-      const orderById = new Map(orders.map((o) => [o._id.toString(), o]));
+      const orderById = new Map(
+        allBatchOrders.map((o) => [o._id.toString(), o]),
+      );
       const sequencedIdSet = new Set();
-      const sequencedOrders = [];
+      const routedOrders = [];
       for (const seqId of sequence) {
         const matchedOrder = orderById.get(seqId);
         if (matchedOrder && !sequencedIdSet.has(seqId)) {
-          sequencedOrders.push(matchedOrder);
+          routedOrders.push(matchedOrder);
           sequencedIdSet.add(seqId);
         }
       }
-      for (const o of orders) {
+      for (const o of allBatchOrders) {
         const oid = o._id.toString();
         if (!sequencedIdSet.has(oid)) {
-          sequencedOrders.push(o);
+          routedOrders.push(o);
           sequencedIdSet.add(oid);
         }
       }
 
+      const routedOrderIds = routedOrders.map((o) => o._id.toString());
+      const routedIndexMap = new Map(
+        routedOrderIds.map((id, idx) => [id, idx]),
+      );
+
       const now = new Date();
-      const wonOrders = [];
+      const agentLocation = {
+        latitude: Number(latitude),
+        longitude: Number(longitude),
+        accuracy: Number(accuracy) || null,
+        updatedAt: now,
+      };
+      const claimableIdSet = new Set(
+        claimableOrders.map((o) => o._id.toString()),
+      );
+      const routedClaimableOrders = routedOrders.filter((o) =>
+        claimableIdSet.has(o._id.toString()),
+      );
+
+      const wonNewOrders = [];
       let capExceeded = false;
-      for (let i = 0; i < sequencedOrders.length; i++) {
-        const ord = sequencedOrders[i];
-        const sequenceOrder = i + 1;
+      for (const ord of routedClaimableOrders) {
+        const routeIdx = routedIndexMap.get(ord._id.toString());
+        const sequenceOrder = routeIdx + 1;
 
         const wonOrder = await Order.findOneAndUpdate(
           {
@@ -1340,12 +1410,7 @@ const bulkClaimOrders = async (req, res, next) => {
               sequenceOrder,
               status: "assigned",
               deliveryStage: "TO_WAREHOUSE",
-              agentLocation: {
-                latitude: Number(latitude),
-                longitude: Number(longitude),
-                accuracy: Number(accuracy) || null,
-                updatedAt: now,
-              },
+              agentLocation,
             },
           },
           { returnDocument: "after" },
@@ -1372,6 +1437,14 @@ const bulkClaimOrders = async (req, res, next) => {
                   sequenceOrder: null,
                   status: "pending",
                   deliveryStage: "UNCLAIMED",
+                  agentLocation: {
+                    latitude: null,
+                    longitude: null,
+                    accuracy: null,
+                    speed: null,
+                    heading: null,
+                    updatedAt: null,
+                  },
                 },
               },
             );
@@ -1379,7 +1452,7 @@ const bulkClaimOrders = async (req, res, next) => {
             break;
           }
 
-          wonOrders.push({ id: wonOrder._id, sequenceOrder });
+          wonNewOrders.push({ id: wonOrder._id, sequenceOrder, routeIdx });
           await LocationUpdate.create({
             deliveryId: wonOrder._id.toString(),
             latitude: Number(latitude),
@@ -1392,7 +1465,7 @@ const bulkClaimOrders = async (req, res, next) => {
         }
       }
 
-      if (wonOrders.length === 0) {
+      if (wonNewOrders.length === 0) {
         if (capExceeded) {
           return res.status(403).json({
             message: `Batch cap of ${BATCH_CAP} reached. Complete your current active deliveries first.`,
@@ -1405,19 +1478,50 @@ const bulkClaimOrders = async (req, res, next) => {
         });
       }
 
-      if (wonOrders.some((wonItem, idx) => wonItem.sequenceOrder !== idx + 1)) {
-        for (let idx = 0; idx < wonOrders.length; idx++) {
-          const wonItem = wonOrders[idx];
-          if (wonItem.sequenceOrder !== idx + 1) {
-            await Order.updateOne(
-              { _id: wonItem.id, assignedAgent: userId },
-              { $set: { sequenceOrder: idx + 1 } },
-            );
-          }
+      const wonAnchors = [];
+      for (const anc of anchorOrders) {
+        const routeIdx = routedIndexMap.get(anc._id.toString());
+        const sequenceOrder = routeIdx + 1;
+
+        const wonAnchor = await Order.findOneAndUpdate(
+          {
+            _id: anc._id,
+            assignedAgent: userId,
+            status: "assigned",
+            deliveryStage: "TO_WAREHOUSE",
+            batchId: null,
+          },
+          {
+            $set: {
+              batchId,
+              sequenceOrder,
+              claimedBy: userId,
+              agentLocation,
+            },
+          },
+          { returnDocument: "after" },
+        );
+
+        if (wonAnchor) {
+          wonAnchors.push({ id: wonAnchor._id, sequenceOrder, routeIdx });
         }
       }
 
-      const wonOrderIds = wonOrders.map((w) => w.id);
+      const allWonOrders = [...wonAnchors, ...wonNewOrders].sort(
+        (a, b) => a.routeIdx - b.routeIdx,
+      );
+
+      for (let idx = 0; idx < allWonOrders.length; idx++) {
+        const wonItem = allWonOrders[idx];
+        if (wonItem.sequenceOrder !== idx + 1) {
+          await Order.updateOne(
+            { _id: wonItem.id, assignedAgent: userId },
+            { $set: { sequenceOrder: idx + 1 } },
+          );
+        }
+      }
+
+      const wonOrderIds = allWonOrders.map((w) => w.id);
 
       await User.findByIdAndUpdate(userId, { agentStatus: "on-delivery" });
 
