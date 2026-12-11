@@ -17,6 +17,7 @@ router.use((req, res, next) => {
 router.get("/", inventoryController.getInventory);
 router.get("/low", inventoryController.getLowStock);
 router.get("/history", inventoryController.getHistory);
-router.put("/:productId", inventoryController.updateStock);
+router.post("/:productId/restock", inventoryController.restockProduct);
+router.post("/:productId/adjust", inventoryController.adjustStock);
 
 module.exports = router;

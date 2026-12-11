@@ -16,6 +16,11 @@ const inventoryHistorySchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    type: {
+      type: String,
+      enum: ["restock", "adjustment", "legacy"],
+      default: "legacy",
+    },
     action: {
       type: String,
       required: true,
@@ -24,9 +29,23 @@ const inventoryHistorySchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    previousStock: {
+      type: Number,
+    },
+    newStock: {
+      type: Number,
+    },
+    note: {
+      type: String,
+      default: "",
+    },
     details: {
       type: String,
       default: "",
+    },
+    timestamp: {
+      type: Date,
+      default: Date.now,
     },
   },
   {

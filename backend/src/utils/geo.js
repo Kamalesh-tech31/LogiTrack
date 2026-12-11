@@ -170,6 +170,5 @@ async function computeRouteSequenceRoad(currentLocation, stops) {
 
 module.exports = {
   getDistanceFromLatLonInKm,
-  computeRouteSequence,
   computeRouteSequenceRoad,
 };

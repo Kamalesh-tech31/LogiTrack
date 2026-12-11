@@ -30,6 +30,8 @@ const statusLabels: Record<string, string> = {
   delivered: "Delivered",
   completed: "Completed",
   cancelled: "Cancelled",
+  failed: "Failed",
+  returned: "Returned",
 };
 
 const currencyFormatter = new Intl.NumberFormat("en-IN", {

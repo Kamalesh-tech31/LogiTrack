@@ -1,13 +1,12 @@
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
-const mongoose = require("mongoose");
 
 const User = require("../models/User");
 const RegistrationOtp = require("../models/RegistrationOtp");
 const Order = require("../models/Order");
 const Product = require("../models/product");
-const Delivery = require("../models/Delivery");
 const uploadToCloudinary = require("../utils/uploadToCloudinary");
+const { normalizeGstin, validateGstinFormat } = require("../utils/gstin");
 const {
   isGmailAddress,
   normalizeEmail,
@@ -45,7 +44,22 @@ function validatePassword(password) {
   return failedRule ? failedRule.message : null;
 }
 
-const ALLOWED_ROLES = ["Business Owner", "Delivery Agent", "Customer"];
+const DUMMY_PASSWORD_HASH =
+  "$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
+
+function signUserToken(user) {
+  return jwt.sign(
+    {
+      id: user._id,
+      _id: user._id,
+      userId: user._id,
+      role: user.role,
+      email: user.email,
+    },
+    process.env.JWT_SECRET,
+    { expiresIn: "7d" }
+  );
+}
 
 const normalizeUserResponse = (user) => {
   if (!user) {
@@ -57,78 +71,349 @@ const normalizeUserResponse = (user) => {
   return payload;
 };
 
-function applyProfileUpdates(targetUser, payload) {
-  const fields = [
-    "fullName",
-    "phone",
-    "businessName",
-    "gstNumber",
-    "businessAddress",
-    "defaultAddress",
-    "warehouseAddress",
-  ];
+const SAFE_WAREHOUSE_ADDRESS_FIELDS = [
+  "businessName",
+  "fullAddress",
+  "street",
+  "doorNo",
+  "area",
+  "city",
+  "state",
+  "postalCode",
+  "country",
+  "latitude",
+  "longitude",
+];
 
-  fields.forEach((field) => {
-    if (payload[field] !== undefined) {
-      targetUser[field] = payload[field];
+const SAFE_WAREHOUSE_ADDRESS_STRING_FIELDS = SAFE_WAREHOUSE_ADDRESS_FIELDS.filter(
+  (field) => field !== "latitude" && field !== "longitude"
+);
+
+const SAFE_DEFAULT_ADDRESS_STRING_FIELDS = [
+  "label",
+  "fullAddress",
+  "street",
+  "doorNo",
+  "area",
+  "city",
+  "state",
+  "postalCode",
+  "country",
+];
+
+const ADDRESS_STRING_FIELD_MAX_LENGTHS = {
+  label: 100,
+  businessName: 150,
+  fullAddress: 300,
+  street: 150,
+  doorNo: 100,
+  area: 150,
+  city: 150,
+  state: 150,
+  postalCode: 30,
+  country: 150,
+};
+
+const AGENT_PROFILE_KYC_BLOCKED_KEYS = [
+  "gstNumber",
+  "gstin",
+  "warehouseAddress",
+  "documents",
+  "aadhaar",
+  "drivingLicense",
+  "gstCertificate",
+  "shopLicense",
+  "aadhaarUrl",
+  "drivingLicenseUrl",
+  "gstCertificateUrl",
+  "shopLicenseUrl",
+];
+
+const OWNER_PROFILE_KYC_BLOCKED_KEYS = [
+  ...AGENT_PROFILE_KYC_BLOCKED_KEYS,
+  "businessAddress",
+];
+
+const KYC_ALLOWED_FILES_BY_ROLE = {
+  "Business Owner": new Set(["aadhaar", "gstCertificate", "shopLicense"]),
+  "Delivery Agent": new Set(["aadhaar", "drivingLicense"]),
+};
+
+const AGENT_DISALLOWED_KYC_BODY_KEYS = [
+  "gstNumber",
+  "gstin",
+  "warehouseAddress",
+  "businessAddress",
+  "gstCertificate",
+  "shopLicense",
+];
+
+const KYC_DOCUMENT_FOLDERS = {
+  aadhaar: "aadhaar",
+  drivingLicense: "driving-license",
+  gstCertificate: "gst-certificate",
+  shopLicense: "shop-license",
+};
+
+const AGENT_ACTIVE_ORDER_STATUSES = ["assigned", "shipped", "out-for-delivery"];
+const OWNER_ACTIVE_ORDER_STATUSES = [
+  "pending",
+  "assigned",
+  "shipped",
+  "out-for-delivery",
+];
+
+function hasOwn(obj, key) {
+  return Boolean(obj) && Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+/**
+ * Validates and sanitizes an address object against allowlisted string and coordinate fields.
+ */
+function sanitizeAddressObject(rawAddress, allowedStringFields, fieldLabel) {
+  if (!rawAddress || typeof rawAddress !== "object" || Array.isArray(rawAddress)) {
+    return { error: `${fieldLabel} must be an object` };
+  }
+
+  const sanitized = {};
+
+  for (const key of allowedStringFields) {
+    if (hasOwn(rawAddress, key) && rawAddress[key] !== undefined) {
+      if (typeof rawAddress[key] !== "string") {
+        return { error: `${fieldLabel}.${key} must be a string` };
+      }
+      const trimmed = rawAddress[key].trim();
+      const maxLen = ADDRESS_STRING_FIELD_MAX_LENGTHS[key] || 150;
+      if (trimmed.length > maxLen) {
+        return { error: `${fieldLabel}.${key} must be at most ${maxLen} characters` };
+      }
+      sanitized[key] = trimmed;
     }
-  });
+  }
+
+  for (const { key, min, max } of [
+    { key: "latitude", min: -90, max: 90 },
+    { key: "longitude", min: -180, max: 180 },
+  ]) {
+    if (hasOwn(rawAddress, key) && rawAddress[key] !== undefined) {
+      const coord = rawAddress[key];
+      if (coord !== null && (typeof coord !== "string" || coord.trim() !== "")) {
+        if (
+          typeof coord !== "number" ||
+          !Number.isFinite(coord) ||
+          coord < min ||
+          coord > max
+        ) {
+          return {
+            error: `${fieldLabel}.${key} must be a finite number between ${min} and ${max}`,
+          };
+        }
+        sanitized[key] = coord;
+      }
+    }
+  }
+
+  return { value: sanitized };
+}
+
+/**
+ * Validates and applies strictly allowlisted non-KYC profile updates to targetUser.
+ */
+function applyProfileUpdates(targetUser, payload) {
+  if (payload === undefined) {
+    return null;
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return { error: "Invalid request body" };
+  }
+
+  if (targetUser.role === "Business Owner") {
+    if (OWNER_PROFILE_KYC_BLOCKED_KEYS.some((key) => hasOwn(payload, key))) {
+      return { error: "Use /api/auth/me/kyc" };
+    }
+  } else if (targetUser.role === "Delivery Agent") {
+    if (AGENT_PROFILE_KYC_BLOCKED_KEYS.some((key) => hasOwn(payload, key))) {
+      return { error: "Use /api/auth/me/kyc" };
+    }
+  }
+
+  const updates = {};
+
+  if (hasOwn(payload, "fullName") && payload.fullName !== undefined) {
+    if (typeof payload.fullName !== "string") {
+      return { error: "Full name must be a string" };
+    }
+    const trimmed = payload.fullName.trim();
+    if (!trimmed) {
+      return { error: "Full name cannot be empty" };
+    }
+    if (trimmed.length > 100) {
+      return { error: "Full name must be at most 100 characters" };
+    }
+    updates.fullName = trimmed;
+  }
+
+  if (hasOwn(payload, "phone") && payload.phone !== undefined) {
+    if (typeof payload.phone !== "string") {
+      return { error: "Phone number must be a string" };
+    }
+    const rawTrimmed = payload.phone.trim();
+    if (!rawTrimmed) {
+      updates.phone = "";
+    } else {
+      if (rawTrimmed.length > 30) {
+        return { error: "Phone number must be at most 30 characters" };
+      }
+      const normalizedDigits = rawTrimmed.replace(/^\+/, "").replace(/[\s-]+/g, "");
+      if (!/^\d{10,15}$/.test(normalizedDigits)) {
+        return { error: "Phone number must contain 10 to 15 digits" };
+      }
+      updates.phone = rawTrimmed;
+    }
+  }
+
+  if (hasOwn(payload, "businessName") && payload.businessName !== undefined) {
+    if (typeof payload.businessName !== "string") {
+      return { error: "Business name must be a string" };
+    }
+    const trimmed = payload.businessName.trim();
+    if (trimmed.length > 150) {
+      return { error: "Business name must be at most 150 characters" };
+    }
+    updates.businessName = trimmed;
+  }
+
+  if (
+    targetUser.role !== "Business Owner" &&
+    hasOwn(payload, "businessAddress") &&
+    payload.businessAddress !== undefined
+  ) {
+    if (typeof payload.businessAddress !== "string") {
+      return { error: "Business address must be a string" };
+    }
+    const trimmed = payload.businessAddress.trim();
+    if (trimmed.length > 300) {
+      return { error: "Business address must be at most 300 characters" };
+    }
+    updates.businessAddress = trimmed;
+  }
+
+  let hasDefaultAddressUpdate = false;
+  let defaultAddressClear = false;
+  let defaultAddressSanitized = null;
+
+  if (hasOwn(payload, "defaultAddress") && payload.defaultAddress !== undefined) {
+    hasDefaultAddressUpdate = true;
+    if (payload.defaultAddress === null) {
+      defaultAddressClear = true;
+    } else {
+      const addrCheck = sanitizeAddressObject(
+        payload.defaultAddress,
+        SAFE_DEFAULT_ADDRESS_STRING_FIELDS,
+        "defaultAddress"
+      );
+      if (addrCheck.error) {
+        return { error: addrCheck.error };
+      }
+      defaultAddressSanitized = addrCheck.value;
+    }
+  }
+
+  Object.assign(targetUser, updates);
+
+  if (hasDefaultAddressUpdate) {
+    if (defaultAddressClear) {
+      targetUser.defaultAddress = undefined;
+    } else {
+      targetUser.defaultAddress = defaultAddressSanitized;
+    }
+  }
+
+  return null;
 }
 
 const DELETION_CONFIRMATION = "DELETE MY ACCOUNT";
 
-async function markRelatedDeliveriesInactive(orderIds, reason) {
-  if (!orderIds.length) {
-    return;
-  }
+const OPEN_STATUSES = [
+  "pending",
+  "processing",
+  "assigned",
+  "shipped",
+  "out-for-delivery",
+];
 
-  await Delivery.updateMany(
-    { order: { $in: orderIds } },
-    {
-      $set: {
-        assignedAgent: null,
-        status: "Returned",
-        lastUpdated: reason,
-      },
-      $push: {
-        tracking: {
-          status: "Account deleted",
-          message: reason,
-          timestamp: new Date(),
-        },
-      },
-    },
-  ).catch(() => null);
-}
+const STOCK_RESTORABLE_STATUSES = new Set([
+  "pending",
+  "processing",
+  "assigned",
+]);
 
 async function cancelOpenOrders(filter, reason) {
-  const openOrders = await Order.find({
+  const candidateOrders = await Order.find({
     ...filter,
-    status: { $nin: ["completed", "delivered"] },
-  });
+    status: { $in: OPEN_STATUSES },
+  })
+    .select("_id")
+    .lean();
 
-  if (!openOrders.length) {
-    return [];
+  const summary = {
+    cancelledCount: 0,
+    stockRestoredOrders: 0,
+    unStockRestoredShippedOrOutCount: 0,
+  };
+
+  if (!candidateOrders.length) {
+    return summary;
   }
 
-  const cancelledAt = new Date();
-  const orderIds = openOrders.map((order) => order._id);
+  const now = new Date();
 
-  await Order.updateMany(
-    { _id: { $in: orderIds } },
-    {
-      $set: {
-        status: "cancelled",
-        cancellationReason: reason,
-        cancelledAt,
-        assignedAgent: null,
+  for (const ord of candidateOrders) {
+    const prevOrder = await Order.findOneAndUpdate(
+      {
+        _id: ord._id,
+        ...filter,
+        status: { $in: OPEN_STATUSES },
       },
-    },
-  );
+      {
+        $set: {
+          status: "cancelled",
+          cancellationReason: reason,
+          cancelledAt: now,
+          assignedAgent: null,
+        },
+      },
+      { returnDocument: "before" },
+    );
 
-  await markRelatedDeliveriesInactive(orderIds, reason);
+    if (!prevOrder) {
+      continue;
+    }
 
-  return openOrders;
+    summary.cancelledCount += 1;
+
+    if (STOCK_RESTORABLE_STATUSES.has(prevOrder.status)) {
+      if (Array.isArray(prevOrder.items)) {
+        for (const item of prevOrder.items) {
+          if (
+            item &&
+            item.product &&
+            Number.isFinite(item.quantity) &&
+            item.quantity > 0
+          ) {
+            await Product.findByIdAndUpdate(item.product, {
+              $inc: { stock: item.quantity },
+            });
+          }
+        }
+      }
+      summary.stockRestoredOrders += 1;
+    } else {
+      summary.unStockRestoredShippedOrOutCount += 1;
+    }
+  }
+
+  return summary;
 }
 
 async function softDeleteUser(user) {
@@ -161,6 +446,16 @@ const register = async (req, res) => {
       businessName,
       businessAddress,
     } = req.body;
+
+    const rawGstNumber = req.body.gstNumber ?? req.body.gstin;
+    const gstCheck =
+      role === "Business Owner" ? validateGstinFormat(rawGstNumber) : null;
+
+    if (gstCheck && !gstCheck.valid) {
+      return res.status(400).json({
+        message: gstCheck.error,
+      });
+    }
 
     let warehouseAddress = req.body.warehouseAddress;
     if (typeof warehouseAddress === "string") {
@@ -202,6 +497,12 @@ const register = async (req, res) => {
       confirmPassword,
       role,
       businessName,
+      gstNumber:
+        role === "Business Owner"
+          ? gstCheck.normalized
+          : rawGstNumber
+            ? normalizeGstin(rawGstNumber)
+            : "",
       businessAddress,
       warehouseAddress,
       defaultAddress,
@@ -241,12 +542,41 @@ const register = async (req, res) => {
 
 const login = async (req, res) => {
   try {
-    const { email, password, role } = req.body;
+    const { email, password, role } = req.body || {};
+    const normalizedEmail =
+      typeof email === "string" ? email.trim().toLowerCase() : "";
+    const candidatePassword = typeof password === "string" ? password : "";
 
     // FIND USER
-    const user = await User.findOne({ email });
+    const user = normalizedEmail
+      ? await User.findOne({ email: normalizedEmail })
+      : null;
 
-    if (!user) {
+    // Constant-time password comparison regardless of whether user exists or has a stored hash
+    const hasStoredPassword = Boolean(
+      user && typeof user.password === "string" && user.password.length > 0
+    );
+    const hashToCompare = hasStoredPassword
+      ? user.password
+      : DUMMY_PASSWORD_HASH;
+    const passwordValid = await bcrypt.compare(
+      candidatePassword,
+      hashToCompare
+    );
+    const isMatch = Boolean(
+      user &&
+        hasStoredPassword &&
+        candidatePassword.length > 0 &&
+        passwordValid
+    );
+
+    if (
+      !user ||
+      !isMatch ||
+      user.role === "Admin" ||
+      role === "Admin" ||
+      user.role !== role
+    ) {
       return res.status(400).json({
         message: "Invalid Credentials",
       });
@@ -258,43 +588,20 @@ const login = async (req, res) => {
       });
     }
 
-    if (user.role === "Admin" || role === "Admin") {
-      return res.status(400).json({
-        message: "Invalid Credentials",
-      });
-    }
-
-    if (user.role !== role) {
-      return res.status(400).json({
-        message: "Invalid role selected",
-      });
-    }
-
     // Role-specific verification: Only Business Owner & Delivery Agent require admin KYC approval
     if (user.role !== "Customer") {
-      if (user.status === "pending") {
-        const token = jwt.sign(
-          {
-            id: user._id,
-            userId: user._id,
-            role: user.role,
-          },
-          process.env.JWT_SECRET,
-          { expiresIn: "7d" }
-        );
+      if (user.status !== "approved") {
+        const statusMessages = {
+          pending: "Your account is awaiting approval",
+          rejected: "Your account has been rejected",
+        };
+        const token = signUserToken(user);
 
         return res.status(403).json({
-          message: "Your account is awaiting approval",
-          status: "pending",
+          message: statusMessages[user.status] || "Account not approved",
+          status: user.status,
           token,
           user: normalizeUserResponse(user),
-        });
-      }
-
-      if (user.status === "rejected") {
-        return res.status(403).json({
-          message: "Your account has been rejected",
-          status: "rejected",
         });
       }
     } else if (user.status !== "approved") {
@@ -303,29 +610,7 @@ const login = async (req, res) => {
       await user.save();
     }
 
-    // CHECK PASSWORD
-    const isMatch = await bcrypt.compare(password, user.password);
-
-    if (!isMatch) {
-      return res.status(400).json({
-        message: "Invalid Credentials",
-      });
-    }
-
-    // TOKEN
-    const token = jwt.sign(
-      {
-        id: user._id,
-        _id: user._id,
-        userId: user._id,
-        role: user.role,
-        email: user.email,
-      },
-      process.env.JWT_SECRET,
-      {
-        expiresIn: "7d",
-      },
-    );
+    const token = signUserToken(user);
 
     res.status(200).json({
       message: "Login Successful",
@@ -552,23 +837,6 @@ const deleteAccount = async (req, res) => {
           },
         },
       );
-
-      await Delivery.updateMany(
-        { assignedAgent: freshUser._id },
-        {
-          $set: {
-            assignedAgent: null,
-            lastUpdated: "Delivery agent account deleted.",
-          },
-          $push: {
-            tracking: {
-              status: "Account deleted",
-              message: "Delivery agent account deleted.",
-              timestamp: now,
-            },
-          },
-        },
-      ).catch(() => null);
     }
 
     await softDeleteUser(freshUser);
@@ -603,10 +871,14 @@ const updateCurrentUser = async (req, res) => {
   try {
     const user = await User.findById(req.user?._id || req.user?.id);
     if (!user) {
-      return res.status(404).json({ message: "User not found" });
+      return res.status(404).json({ success: false, message: "User not found" });
     }
 
-    applyProfileUpdates(user, req.body || {});
+    const updateError = applyProfileUpdates(user, req.body);
+    if (updateError) {
+      return res.status(400).json({ success: false, message: updateError.error });
+    }
+
     await user.save();
 
     return res.status(200).json({
@@ -615,7 +887,271 @@ const updateCurrentUser = async (req, res) => {
       data: normalizeUserResponse(user),
     });
   } catch (error) {
-    return res.status(500).json({ message: error.message });
+    if (error.name === "ValidationError" || error.name === "CastError") {
+      return res.status(400).json({ success: false, message: error.message });
+    }
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * Updates KYC-sensitive fields and documents for Business Owners and Delivery Agents,
+ * locking updates during active orders and transitioning the account back to pending review.
+ */
+const updateKycProfile = async (req, res) => {
+  try {
+    const callerRole = req.user?.role;
+    if (callerRole !== "Business Owner" && callerRole !== "Delivery Agent") {
+      return res.status(403).json({
+        success: false,
+        message: "KYC updates are only available for Business Owners and Delivery Agents",
+      });
+    }
+
+    const user = await User.findById(req.user?._id || req.user?.id);
+    if (!user) {
+      return res.status(404).json({ success: false, message: "User not found" });
+    }
+
+    if (user.role !== "Business Owner" && user.role !== "Delivery Agent") {
+      return res.status(403).json({
+        success: false,
+        message: "KYC updates are only available for Business Owners and Delivery Agents",
+      });
+    }
+
+    // Check active orders BEFORE validating/uploading any files to Cloudinary
+    if (user.role === "Delivery Agent") {
+      const hasActiveOrder = await Order.exists({
+        $or: [{ assignedAgent: user._id }, { claimedBy: user._id }],
+        status: { $in: AGENT_ACTIVE_ORDER_STATUSES },
+      });
+      if (hasActiveOrder) {
+        return res.status(409).json({
+          success: false,
+          message: "Cannot update KYC details while you have active deliveries",
+        });
+      }
+    } else if (user.role === "Business Owner") {
+      const ownerProductIds = await Product.find({ ownerId: user._id }).distinct("_id");
+      if (ownerProductIds.length > 0) {
+        const hasActiveOrder = await Order.exists({
+          "items.product": { $in: ownerProductIds },
+          status: { $in: OWNER_ACTIVE_ORDER_STATUSES },
+        });
+        if (hasActiveOrder) {
+          return res.status(409).json({
+            success: false,
+            message: "Cannot update KYC details while you have active orders",
+          });
+        }
+      }
+    }
+
+    const body = req.body ?? {};
+    if (typeof body !== "object" || Array.isArray(body)) {
+      return res.status(400).json({ success: false, message: "Invalid request body" });
+    }
+
+    // Validate uploaded file fields per role BEFORE uploading to Cloudinary
+    const allowedFiles = KYC_ALLOWED_FILES_BY_ROLE[user.role];
+    const filesObj = req.files && typeof req.files === "object" ? req.files : {};
+    const filesToUpload = [];
+
+    for (const [field, fileList] of Object.entries(filesObj)) {
+      if (Array.isArray(fileList) && fileList.length > 0) {
+        if (!allowedFiles.has(field)) {
+          return res.status(400).json({
+            success: false,
+            message: `Document field '${field}' is not allowed for ${user.role}`,
+          });
+        }
+        filesToUpload.push({ field, file: fileList[0] });
+      }
+    }
+
+    // Validate body KYC fields per role BEFORE uploading to Cloudinary
+    let hasKycBodyUpdate = false;
+    let nextGstNumber;
+    let nextWarehouseFields = null;
+    let nextBusinessAddress;
+
+    if (user.role === "Delivery Agent") {
+      if (AGENT_DISALLOWED_KYC_BODY_KEYS.some((key) => hasOwn(body, key))) {
+        return res.status(400).json({
+          success: false,
+          message: "Requested KYC field is not applicable to Delivery Agents",
+        });
+      }
+    } else if (user.role === "Business Owner") {
+      if (hasOwn(body, "drivingLicense") && body.drivingLicense !== undefined) {
+        return res.status(400).json({
+          success: false,
+          message: "drivingLicense is not applicable to Business Owners",
+        });
+      }
+
+      const hasGstKey = hasOwn(body, "gstNumber") || hasOwn(body, "gstin");
+      const rawGstInput =
+        hasOwn(body, "gstNumber") && body.gstNumber !== undefined
+          ? body.gstNumber
+          : body.gstin;
+      if (hasGstKey && rawGstInput !== undefined) {
+        if (typeof rawGstInput !== "string") {
+          return res.status(400).json({
+            success: false,
+            message: "GSTIN must be a string",
+          });
+        }
+        const trimmedGst = rawGstInput.trim();
+        if (trimmedGst === "") {
+          nextGstNumber = "";
+        } else {
+          const gstCheck = validateGstinFormat(trimmedGst);
+          if (!gstCheck.valid) {
+            return res.status(400).json({
+              success: false,
+              message: gstCheck.error,
+            });
+          }
+          nextGstNumber = gstCheck.normalized;
+        }
+        hasKycBodyUpdate = true;
+      }
+
+      if (hasOwn(body, "warehouseAddress") && body.warehouseAddress !== undefined) {
+        let rawWarehouse = body.warehouseAddress;
+        if (typeof rawWarehouse === "string") {
+          try {
+            rawWarehouse = JSON.parse(rawWarehouse);
+          } catch {
+            return res.status(400).json({
+              success: false,
+              message: "Invalid warehouseAddress JSON",
+            });
+          }
+        }
+
+        const warehouseCheck = sanitizeAddressObject(
+          rawWarehouse,
+          SAFE_WAREHOUSE_ADDRESS_STRING_FIELDS,
+          "warehouseAddress"
+        );
+        if (warehouseCheck.error) {
+          return res.status(400).json({
+            success: false,
+            message: warehouseCheck.error,
+          });
+        }
+
+        if (!warehouseCheck.value.fullAddress) {
+          return res.status(400).json({
+            success: false,
+            message: "warehouseAddress.fullAddress is required",
+          });
+        }
+
+        nextWarehouseFields = warehouseCheck.value;
+        hasKycBodyUpdate = true;
+      }
+
+      if (hasOwn(body, "businessAddress") && body.businessAddress !== undefined) {
+        if (typeof body.businessAddress !== "string") {
+          return res.status(400).json({
+            success: false,
+            message: "Business address must be a string",
+          });
+        }
+        const trimmedBizAddr = body.businessAddress.trim();
+        if (!trimmedBizAddr) {
+          return res.status(400).json({
+            success: false,
+            message: "Business address cannot be empty",
+          });
+        }
+        if (trimmedBizAddr.length > 300) {
+          return res.status(400).json({
+            success: false,
+            message: "Business address must be at most 300 characters",
+          });
+        }
+        nextBusinessAddress = trimmedBizAddr;
+        hasKycBodyUpdate = true;
+      }
+    }
+
+    if (!hasKycBodyUpdate && filesToUpload.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "At least one KYC field or document file is required",
+      });
+    }
+
+    // Upload validated files to Cloudinary
+    const uploadedDocuments = {};
+    for (const { field, file } of filesToUpload) {
+      const secureUrl = await uploadToCloudinary(
+        file.buffer,
+        KYC_DOCUMENT_FOLDERS[field]
+      );
+      uploadedDocuments[field] = {
+        path: secureUrl,
+        status: "pending",
+        rejectionReason: "",
+      };
+    }
+
+    // Apply all validated KYC updates
+    if (nextGstNumber !== undefined) {
+      user.gstNumber = nextGstNumber;
+    }
+
+    if (nextWarehouseFields) {
+      user.warehouseAddress = {
+        ...nextWarehouseFields,
+        status: "pending",
+        isVerified: false,
+        rejectionReason: "",
+        verifiedAt: undefined,
+      };
+      user.businessAddress = nextWarehouseFields.fullAddress;
+    } else if (nextBusinessAddress !== undefined) {
+      user.businessAddress = nextBusinessAddress;
+      user.warehouseAddress = {
+        fullAddress: nextBusinessAddress,
+        businessName: user.businessName,
+        status: "pending",
+        isVerified: false,
+        rejectionReason: "",
+        verifiedAt: undefined,
+      };
+    }
+
+    if (Object.keys(uploadedDocuments).length > 0) {
+      if (!user.documents) {
+        user.documents = {};
+      }
+      for (const [field, docMeta] of Object.entries(uploadedDocuments)) {
+        user.documents[field] = docMeta;
+      }
+    }
+
+    user.status = "pending";
+    user.applicationRejectionReason = "";
+    await user.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "KYC details updated. Your account is pending admin review.",
+      requiresReapproval: true,
+      status: user.status,
+      data: normalizeUserResponse(user),
+    });
+  } catch (error) {
+    if (error.name === "ValidationError" || error.name === "CastError") {
+      return res.status(400).json({ success: false, message: error.message });
+    }
+    return res.status(500).json({ success: false, message: error.message });
   }
 };
 
@@ -669,5 +1205,6 @@ module.exports = {
   verifyRegistrationOtp,
   getCurrentUser,
   updateCurrentUser,
+  updateKycProfile,
   updateCurrentPassword,
 };

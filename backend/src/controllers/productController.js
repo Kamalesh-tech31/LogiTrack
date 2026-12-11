@@ -2,16 +2,285 @@ const Product = require("../models/product");
 const InventoryHistory = require("../models/InventoryHistory");
 const uploadToCloudinary = require("../utils/uploadToCloudinary");
 const { createRoleNotification } = require("../services/notificationService");
+const { isLowStock } = require("../utils/inventory");
 
 const DEFAULT_PRODUCT_IMAGE =
   "https://images.unsplash.com/photo-1580894908361-967195033215";
 
-function isLowStock(product) {
-  return (
-    typeof product.stock === "number" &&
-    typeof product.minStock === "number" &&
-    product.stock < product.minStock
-  );
+const PRODUCT_NAME_MAX_LENGTH = 200;
+const PRODUCT_DESCRIPTION_MAX_LENGTH = 2000;
+const PRODUCT_CATEGORY_MAX_LENGTH = 100;
+const PRODUCT_SKU_MAX_LENGTH = 64;
+const PRODUCT_IMAGE_URL_MAX_LENGTH = 2048;
+const PRODUCT_MAX_IMAGES = 10;
+
+function hasOwn(obj, key) {
+  return Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+function getRequestBodyObject(body) {
+  if (body === undefined) {
+    return { valid: true, body: {} };
+  }
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    return { valid: false, error: "Request body must be an object" };
+  }
+  return { valid: true, body };
+}
+
+function parseNonNegativeNumber(value) {
+  if (typeof value === "number") {
+    if (!Number.isFinite(value) || value < 0) return null;
+    return value === 0 ? 0 : value;
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed || /^0[xbo]/i.test(trimmed)) return null;
+    const num = Number(trimmed);
+    if (!Number.isFinite(num) || num < 0) return null;
+    return num === 0 ? 0 : num;
+  }
+  return null;
+}
+
+function parseNonNegativeInteger(value) {
+  const num = parseNonNegativeNumber(value);
+  if (num === null || !Number.isInteger(num)) {
+    return null;
+  }
+  return num;
+}
+
+function validateStringField(value, label, { maxLength, required = false } = {}) {
+  if (typeof value !== "string") {
+    return { error: `${label} must be a string` };
+  }
+  const trimmed = value.trim();
+  if (required && !trimmed) {
+    return { error: `${label} is required` };
+  }
+  if (trimmed.length > maxLength) {
+    return { error: `${label} must be ${maxLength} characters or fewer` };
+  }
+  return { value: trimmed };
+}
+
+function isValidImageUrl(val) {
+  if (val.startsWith("/") && !val.startsWith("//")) {
+    return true;
+  }
+  if (!val.startsWith("http://") && !val.startsWith("https://")) {
+    return false;
+  }
+  if (val.startsWith("http:///") || val.startsWith("https:///")) {
+    return false;
+  }
+  try {
+    const parsed = new URL(val);
+    return (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      Boolean(parsed.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function validateAndExtractImageInputs(body) {
+  const extracted = {
+    imageUrl: "",
+    image: "",
+    imagesProvided: false,
+    images: [],
+  };
+
+  for (const key of ["imageUrl", "image"]) {
+    if (hasOwn(body, key) && body[key] !== undefined) {
+      const res = validateStringField(body[key], key, {
+        maxLength: PRODUCT_IMAGE_URL_MAX_LENGTH,
+      });
+      if (res.error) return { error: res.error };
+      if (res.value && !isValidImageUrl(res.value)) {
+        return {
+          error: "Image URL must be an http://, https://, or relative / path",
+        };
+      }
+      extracted[key] = res.value;
+    }
+  }
+
+  if (hasOwn(body, "images") && body.images !== undefined) {
+    if (!Array.isArray(body.images)) {
+      return { error: "images must be an array of strings" };
+    }
+    if (body.images.length > PRODUCT_MAX_IMAGES) {
+      return { error: "At most 10 product images are allowed" };
+    }
+    extracted.imagesProvided = true;
+    for (const item of body.images) {
+      const res = validateStringField(item, "Image URL", {
+        maxLength: PRODUCT_IMAGE_URL_MAX_LENGTH,
+      });
+      if (res.error) return { error: res.error };
+      if (res.value) {
+        if (!isValidImageUrl(res.value)) {
+          return {
+            error: "Image URL must be an http://, https://, or relative / path",
+          };
+        }
+        extracted.images.push(res.value);
+      }
+    }
+  }
+
+  return extracted;
+}
+
+async function resolveSingleImageUrl(trimmedUrl, contextLabel) {
+  if (trimmedUrl.startsWith("http://") || trimmedUrl.startsWith("https://")) {
+    try {
+      const parsed = new URL(trimmedUrl);
+      if (parsed.hostname === "res.cloudinary.com") {
+        return trimmedUrl;
+      }
+    } catch {}
+    try {
+      return await uploadToCloudinary(trimmedUrl, "logitrack/products");
+    } catch (uploadErr) {
+      console.warn(
+        `Cloudinary import from URL failed on ${contextLabel}, using URL fallback:`,
+        uploadErr.message
+      );
+      return trimmedUrl;
+    }
+  }
+  return trimmedUrl;
+}
+
+/**
+ * Resolve product images from uploaded file or validated body image inputs.
+ */
+async function resolveProductImages(
+  file,
+  imageInputs,
+  { fallbackToDefault = false, contextLabel = "create" } = {}
+) {
+  if (file) {
+    const secureUrl = await uploadToCloudinary(
+      file.buffer,
+      "logitrack/products"
+    );
+    return [secureUrl];
+  }
+
+  const singleRaw = imageInputs.imageUrl || imageInputs.image;
+  if (singleRaw) {
+    const resolved = await resolveSingleImageUrl(singleRaw, contextLabel);
+    return [resolved];
+  }
+
+  if (imageInputs.imagesProvided) {
+    if (imageInputs.images.length > 0) {
+      const resolvedImages = [];
+      for (const entry of imageInputs.images) {
+        resolvedImages.push(await resolveSingleImageUrl(entry, contextLabel));
+      }
+      return resolvedImages;
+    }
+    return fallbackToDefault ? [DEFAULT_PRODUCT_IMAGE] : [];
+  }
+
+  return fallbackToDefault ? [DEFAULT_PRODUCT_IMAGE] : undefined;
+}
+
+async function findActiveProductBySku(ownerId, sku, excludeProductId = null) {
+  const query = {
+    ownerId,
+    sku,
+    isActive: true,
+  };
+  if (excludeProductId) {
+    query._id = { $ne: excludeProductId };
+  }
+  return Product.findOne(query);
+}
+
+/**
+ * Validate allowlisted product fields shared by createProduct and updateProduct.
+ */
+function validateCommonProductFields(body, { requireNamePrice = false } = {}) {
+  const fields = {};
+
+  if (hasOwn(body, "name") && body.name !== undefined) {
+    const res = validateStringField(body.name, "Product name", {
+      maxLength: PRODUCT_NAME_MAX_LENGTH,
+      required: true,
+    });
+    if (res.error) return { error: res.error };
+    fields.name = res.value;
+  } else if (requireNamePrice) {
+    return { error: "Product name is required" };
+  }
+
+  if (hasOwn(body, "description") && body.description !== undefined) {
+    const res = validateStringField(body.description, "Description", {
+      maxLength: PRODUCT_DESCRIPTION_MAX_LENGTH,
+    });
+    if (res.error) return { error: res.error };
+    fields.description = res.value;
+  }
+
+  if (hasOwn(body, "price") && body.price !== undefined) {
+    const parsedPrice = parseNonNegativeNumber(body.price);
+    if (parsedPrice === null) {
+      return { error: "Valid non-negative price is required" };
+    }
+    fields.price = parsedPrice;
+  } else if (requireNamePrice) {
+    return { error: "Valid non-negative price is required" };
+  }
+
+  if (hasOwn(body, "category") && body.category !== undefined) {
+    const res = validateStringField(body.category, "Category", {
+      maxLength: PRODUCT_CATEGORY_MAX_LENGTH,
+    });
+    if (res.error) return { error: res.error };
+    fields.category = res.value || "general";
+  }
+
+  if (hasOwn(body, "minStock") && body.minStock !== undefined) {
+    const parsedMinStock = parseNonNegativeInteger(body.minStock);
+    if (parsedMinStock === null) {
+      return { error: "Minimum stock must be a non-negative integer" };
+    }
+    fields.minStock = parsedMinStock;
+  }
+
+  if (hasOwn(body, "sku") && body.sku !== undefined) {
+    const res = validateStringField(body.sku, "SKU", {
+      maxLength: PRODUCT_SKU_MAX_LENGTH,
+    });
+    if (res.error) return { error: res.error };
+    fields.sku = res.value;
+  }
+
+  const imageInputs = validateAndExtractImageInputs(body);
+  if (imageInputs.error) {
+    return { error: imageInputs.error };
+  }
+
+  return { fields, imageInputs };
+}
+
+async function sendRoleNotificationSafely(contextLabel, payload) {
+  try {
+    await createRoleNotification(payload);
+  } catch (notifyErr) {
+    console.warn(
+      `[${contextLabel}] Notification creation failed:`,
+      notifyErr?.message || notifyErr
+    );
+  }
 }
 
 function generateSkuString(name = "PRD") {
@@ -97,89 +366,38 @@ exports.uploadProductImage = async (req, res, next) => {
 // Create a new product
 exports.createProduct = async (req, res, next) => {
   try {
-    let {
-      name,
-      description,
-      price,
-      images,
-      image,
-      imageUrl,
-      category,
-      sku,
-      tags,
-      stock,
-      minStock,
-    } = req.body;
-
-    if (!name || !name.trim()) {
+    const bodyCheck = getRequestBodyObject(req.body);
+    if (!bodyCheck.valid) {
       return res
         .status(400)
-        .json({ success: false, message: "Product name is required" });
+        .json({ success: false, message: bodyCheck.error });
     }
+    const { body } = bodyCheck;
 
-    if (price == null || isNaN(Number(price)) || Number(price) < 0) {
+    const validation = validateCommonProductFields(body, {
+      requireNamePrice: true,
+    });
+    if (validation.error) {
       return res
         .status(400)
-        .json({ success: false, message: "Valid positive price is required" });
+        .json({ success: false, message: validation.error });
     }
 
-    // 1. Process Product Images (File or URL via Cloudinary)
-    let finalImages = [];
-
-    if (req.file) {
-      // In-memory file uploaded directly via multipart
-      const secureUrl = await uploadToCloudinary(
-        req.file.buffer,
-        "logitrack/products"
-      );
-      finalImages.push(secureUrl);
-    } else {
-      const rawImage =
-        imageUrl ||
-        image ||
-        (Array.isArray(images) && images.length ? images[0] : null);
-
-      if (rawImage && typeof rawImage === "string" && rawImage.trim()) {
-        const trimmedUrl = rawImage.trim();
-        if (
-          trimmedUrl.startsWith("http://") ||
-          trimmedUrl.startsWith("https://")
-        ) {
-          if (trimmedUrl.includes("res.cloudinary.com")) {
-            finalImages.push(trimmedUrl);
-          } else {
-            try {
-              // Upload external URL to Cloudinary
-              const secureUrl = await uploadToCloudinary(
-                trimmedUrl,
-                "logitrack/products"
-              );
-              finalImages.push(secureUrl);
-            } catch (uploadErr) {
-              console.warn(
-                "Cloudinary import from URL failed, using URL fallback:",
-                uploadErr.message
-              );
-              finalImages.push(trimmedUrl);
-            }
-          }
-        } else {
-          finalImages.push(trimmedUrl);
-        }
-      } else {
-        finalImages.push(DEFAULT_PRODUCT_IMAGE);
+    let finalStock = 0;
+    if (hasOwn(body, "stock") && body.stock !== undefined) {
+      finalStock = parseNonNegativeInteger(body.stock);
+      if (finalStock === null) {
+        return res.status(400).json({
+          success: false,
+          message: "Stock must be a non-negative integer",
+        });
       }
     }
 
-    // 2. Process and Validate SKU
-    let finalSku = sku ? sku.trim() : "";
+    // Process and validate SKU
+    let finalSku = validation.fields.sku || "";
     if (finalSku) {
-      const existingSku = await Product.findOne({
-        ownerId: req.user.id,
-        sku: finalSku,
-        isActive: true,
-      });
-
+      const existingSku = await findActiveProductBySku(req.user.id, finalSku);
       if (existingSku) {
         return res.status(400).json({
           success: false,
@@ -191,12 +409,8 @@ exports.createProduct = async (req, res, next) => {
       let attempts = 0;
       let isUnique = false;
       while (!isUnique && attempts < 10) {
-        finalSku = generateSkuString(name);
-        const existing = await Product.findOne({
-          ownerId: req.user.id,
-          sku: finalSku,
-          isActive: true,
-        });
+        finalSku = generateSkuString(validation.fields.name);
+        const existing = await findActiveProductBySku(req.user.id, finalSku);
         if (!existing) {
           isUnique = true;
         }
@@ -204,16 +418,22 @@ exports.createProduct = async (req, res, next) => {
       }
     }
 
+    // Process product images (file upload or validated URLs via Cloudinary)
+    const finalImages = await resolveProductImages(
+      req.file,
+      validation.imageInputs,
+      { fallbackToDefault: true, contextLabel: "create" }
+    );
+
     const product = new Product({
-      name: name.trim(),
-      description: description ? description.trim() : "",
-      price: Number(price),
+      name: validation.fields.name,
+      description: validation.fields.description ?? "",
+      price: validation.fields.price,
       images: finalImages,
-      category: category || "general",
+      category: validation.fields.category ?? "general",
       sku: finalSku,
-      tags: Array.isArray(tags) ? tags : [],
-      stock: Number(stock) || 0,
-      minStock: minStock != null ? Number(minStock) : 5,
+      stock: finalStock,
+      minStock: validation.fields.minStock ?? 5,
       ownerId: req.user.id,
     });
 
@@ -228,7 +448,7 @@ exports.createProduct = async (req, res, next) => {
       details: "New product added to inventory",
     });
 
-    await createRoleNotification({
+    await sendRoleNotificationSafely("createProduct", {
       recipient: req.user.id,
       recipientRole: "Business Owner",
       type: "product-added",
@@ -237,13 +457,15 @@ exports.createProduct = async (req, res, next) => {
       orderId: null,
       orderCode: null,
       metadata: {
-        status: isLowStock(product) ? "low-stock" : "active",
+        status: isLowStock(product.stock, product.minStock)
+          ? "low-stock"
+          : "active",
         sku: finalSku,
       },
     });
 
-    if (isLowStock(product)) {
-      await createRoleNotification({
+    if (isLowStock(product.stock, product.minStock)) {
+      await sendRoleNotificationSafely("createProduct", {
         recipient: req.user.id,
         recipientRole: "Business Owner",
         type: "product-stock-low",
@@ -317,91 +539,95 @@ exports.getProductById = async (req, res, next) => {
 // Update product
 exports.updateProduct = async (req, res, next) => {
   try {
-    const updates = { ...req.body };
-    // Prevent setting negative stock
-    if (updates.stock != null && Number(updates.stock) < 0) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Stock cannot be negative" });
-    }
-
     const original = await Product.findOne({
       _id: req.params.id,
       ownerId: req.user.id,
     });
-    if (!original)
+    if (!original) {
       return res
         .status(404)
         .json({ success: false, message: "Product not found" });
-
-    // Handle SKU uniqueness if updating SKU
-    if (updates.sku && updates.sku.trim() !== original.sku) {
-      const trimmedSku = updates.sku.trim();
-      const existingSku = await Product.findOne({
-        _id: { $ne: req.params.id },
-        ownerId: req.user.id,
-        sku: trimmedSku,
-        isActive: true,
-      });
-      if (existingSku) {
-        return res.status(400).json({
-          success: false,
-          message: `SKU '${trimmedSku}' already exists in your inventory. Please choose a unique SKU.`,
-        });
-      }
-      updates.sku = trimmedSku;
     }
 
-    // Handle file upload or image URL
-    if (req.file) {
-      const secureUrl = await uploadToCloudinary(
-        req.file.buffer,
-        "logitrack/products"
-      );
-      updates.images = [secureUrl];
-    } else if (updates.imageUrl || updates.image) {
-      const rawImage = (updates.imageUrl || updates.image).trim();
-      if (rawImage.startsWith("http://") || rawImage.startsWith("https://")) {
-        if (rawImage.includes("res.cloudinary.com")) {
-          updates.images = [rawImage];
-        } else {
-          try {
-            const secureUrl = await uploadToCloudinary(
-              rawImage,
-              "logitrack/products"
-            );
-            updates.images = [secureUrl];
-          } catch (err) {
-            console.warn("Cloudinary URL import error on update:", err.message);
-            updates.images = [rawImage];
+    const bodyCheck = getRequestBodyObject(req.body);
+    if (!bodyCheck.valid) {
+      return res
+        .status(400)
+        .json({ success: false, message: bodyCheck.error });
+    }
+
+    const validation = validateCommonProductFields(bodyCheck.body, {
+      requireNamePrice: false,
+    });
+    if (validation.error) {
+      return res
+        .status(400)
+        .json({ success: false, message: validation.error });
+    }
+
+    const updates = {};
+    for (const key of ["name", "description", "price", "category", "minStock"]) {
+      if (hasOwn(validation.fields, key)) {
+        updates[key] = validation.fields[key];
+      }
+    }
+
+    if (hasOwn(validation.fields, "sku")) {
+      const trimmedSku = validation.fields.sku;
+      const hasOriginalSku =
+        typeof original.sku === "string" && original.sku.trim().length > 0;
+
+      if (!trimmedSku) {
+        if (hasOriginalSku) {
+          return res.status(400).json({
+            success: false,
+            message: "SKU cannot be empty",
+          });
+        }
+      } else {
+        if (trimmedSku !== original.sku) {
+          const existingSku = await findActiveProductBySku(
+            req.user.id,
+            trimmedSku,
+            req.params.id
+          );
+          if (existingSku) {
+            return res.status(400).json({
+              success: false,
+              message: `SKU '${trimmedSku}' already exists in your inventory. Please choose a unique SKU.`,
+            });
           }
         }
+        updates.sku = trimmedSku;
       }
+    }
+
+    const resolvedImages = await resolveProductImages(
+      req.file,
+      validation.imageInputs,
+      { fallbackToDefault: false, contextLabel: "update" }
+    );
+    if (resolvedImages !== undefined) {
+      updates.images = resolvedImages;
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return res.json({ success: true, data: original });
     }
 
     const product = await Product.findOneAndUpdate(
       { _id: req.params.id, ownerId: req.user.id },
-      updates,
-      { new: true, runValidators: true },
+      { $set: updates },
+      { returnDocument: "after", runValidators: true }
     );
-    if (!product)
+    if (!product) {
       return res
         .status(404)
         .json({ success: false, message: "Product not found" });
-
-    if (typeof updates.stock === "number" && updates.stock !== original.stock) {
-      await InventoryHistory.create({
-        ownerId: req.user.id,
-        productId: product._id,
-        productName: product.name,
-        action: `Updated stock of ${product.name}`,
-        quantity: updates.stock - original.stock,
-        details: `Stock changed from ${original.stock} to ${updates.stock}`,
-      });
     }
 
-    const originalLowStock = isLowStock(original);
-    const updatedLowStock = isLowStock(product);
+    const originalLowStock = isLowStock(original.stock, original.minStock);
+    const updatedLowStock = isLowStock(product.stock, product.minStock);
 
     if (updates.name && updates.name !== original.name) {
       await InventoryHistory.create({
@@ -414,21 +640,19 @@ exports.updateProduct = async (req, res, next) => {
       });
     }
 
-    if (Object.keys(updates).length > 0) {
-      await createRoleNotification({
-        recipient: req.user.id,
-        recipientRole: "Business Owner",
-        type: "product-updated",
-        title: "Product updated",
-        message: `${product.name} was updated successfully.`,
-        metadata: {
-          updatedFields: Object.keys(updates),
-        },
-      });
-    }
+    await sendRoleNotificationSafely("updateProduct", {
+      recipient: req.user.id,
+      recipientRole: "Business Owner",
+      type: "product-updated",
+      title: "Product updated",
+      message: `${product.name} was updated successfully.`,
+      metadata: {
+        updatedFields: Object.keys(updates),
+      },
+    });
 
     if (!originalLowStock && updatedLowStock) {
-      await createRoleNotification({
+      await sendRoleNotificationSafely("updateProduct", {
         recipient: req.user.id,
         recipientRole: "Business Owner",
         type: "product-stock-low",
@@ -443,6 +667,12 @@ exports.updateProduct = async (req, res, next) => {
 
     res.json({ success: true, data: product });
   } catch (err) {
+    if (err.code === 11000) {
+      return res.status(400).json({
+        success: false,
+        message: "Duplicate product attribute detected. Please check SKU.",
+      });
+    }
     next(err);
   }
 };

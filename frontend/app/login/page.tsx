@@ -4,9 +4,22 @@ import { useState } from "react";
 import { BriefcaseBusiness, Truck, User, ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import toast from "react-hot-toast";
 import { PasswordInput } from "@/components/common/PasswordInput";
-import { FloatingAuthCards } from "@/components/landing/FloatingAuthCards";
 import { TruckLoader } from "@/components/ui/TruckLoader";
+import { setSession } from "@/lib/session";
+
+interface LoginResponse {
+  message?: string;
+  status?: string;
+  token?: string;
+  user?: {
+    _id?: string;
+    fullName?: string;
+    role?: string;
+    email?: string;
+  };
+}
 
 export default function LoginPage() {
   const router = useRouter();
@@ -36,6 +49,7 @@ export default function LoginPage() {
   const handleLogin = async () => {
     if (isLoggingIn) return;
     setIsLoggingIn(true);
+    let keepLoading = false;
 
     try {
       const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
@@ -50,40 +64,76 @@ export default function LoginPage() {
         }),
       });
 
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: LoginResponse = {};
+      try {
+        const parsed: unknown = rawText ? JSON.parse(rawText) : {};
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          data = parsed as LoginResponse;
+        }
+      } catch {
+        data = {};
+      }
 
       if (res.ok) {
-        localStorage.setItem("token", data.token);
-        localStorage.setItem("userName", data.user.fullName);
-        localStorage.setItem("userId", data.user._id);
-        localStorage.setItem("userRole", data.user.role);
-        localStorage.setItem("userEmail", data.user.email);
+        if (!data.token || !data.user) {
+          toast.error(
+            data.message || "Unexpected response received from server. Please try again."
+          );
+          return;
+        }
 
-        if (selectedRole === "Business Owner") {
+        setSession({
+          token: data.token,
+          role: selectedRole,
+          user: data.user,
+          emailFallback: email,
+        });
+
+        const targetRole = data.user.role || selectedRole;
+        if (targetRole === "Business Owner") {
           router.push("/owner");
-        } else if (selectedRole === "Customer") {
+        } else if (targetRole === "Customer") {
           router.push("/customer");
         } else {
           router.push("/delivery/dashboard");
         }
+        keepLoading = true;
       } else {
-        if (data.status === "pending" && selectedRole !== "Customer" && data.user?.role !== "Customer") {
-          localStorage.setItem("token", data.token);
-          if (data.user) {
-            localStorage.setItem("userName", data.user.fullName);
-            localStorage.setItem("userId", data.user._id);
-          }
+        if (
+          data.status === "pending" &&
+          selectedRole !== "Customer" &&
+          data.user?.role !== "Customer"
+        ) {
+          setSession({
+            token: data.token,
+            role: selectedRole,
+            user: data.user,
+            emailFallback: email,
+          });
+          setIsLoggingIn(false);
           router.push("/awaiting_approval");
           return;
         }
 
-        alert(data.message || "Invalid credentials");
+        const fallbackError =
+          res.status === 429
+            ? "Too many login attempts. Please wait a few minutes and try again."
+            : res.status >= 500
+              ? "Server error. Please try again shortly."
+              : res.status === 401 || res.status === 400
+                ? "Invalid credentials"
+                : `Unable to sign in (HTTP ${res.status}). Please try again.`;
+
+        toast.error(data.message || fallbackError);
       }
     } catch (error) {
-      console.log(error);
-      alert("Server Error");
+      console.error("Login error:", error);
+      toast.error("Unable to reach server. Please check your connection and try again.");
     } finally {
-      setIsLoggingIn(false);
+      if (!keepLoading) {
+        setIsLoggingIn(false);
+      }
     }
   };
 
@@ -99,15 +149,12 @@ export default function LoginPage() {
         className="pointer-events-none absolute inset-0 opacity-20 bg-[radial-gradient(#2A2B30_1px,transparent_1px)] [background-size:24px_24px]"
       />
 
-      {/* Ambient Floating Product Snippet Preview Cards */}
-      <FloatingAuthCards variant="login" />
-
       {/* Elevated Card Container */}
       <div className="w-full max-w-md bg-[#1A1B1E]/95 backdrop-blur-2xl border border-[#2A2B30] rounded-3xl p-8 sm:p-10 shadow-[0_0_50px_rgba(0,0,0,0.6)] relative z-10 transition-all duration-300 hover:border-[#F97316]/30">
         {/* Brand Header */}
         <div className="text-center mb-8">
           <Link href="/" className="inline-flex items-center gap-2 mb-3 group cursor-pointer">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#111214] border border-[#2A2B30] text-[#F97316] shadow-sm group-hover:border-[#F97316]/60 transition-all">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#111214] border border-[#2A2B30] text-[#F97316] shadow-sm group-hover:border-[#F97316]/60 transition-all">
               <Truck size={18} />
             </div>
             <span className="text-3xl font-extrabold tracking-tight text-white font-display">
@@ -143,7 +190,7 @@ export default function LoginPage() {
                       e.stopPropagation();
                       setSelectedRole(role.name);
                     }}
-                    className={`w-full flex items-center justify-between p-3.5 rounded-2xl border transition-all duration-200 cursor-pointer text-left select-none
+                    className={`w-full flex items-center justify-between gap-3 p-3.5 rounded-2xl border transition-all duration-200 cursor-pointer text-left select-none
                       ${
                         active
                           ? "border-[#F97316] bg-[#111214] shadow-[0_0_18px_rgba(249,115,22,0.2)] ring-1 ring-[#F97316]"
@@ -151,27 +198,27 @@ export default function LoginPage() {
                       }
                     `}
                   >
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
                       <div
-                        className={`p-2 rounded-xl transition-colors ${
+                        className={`p-2 rounded-xl shrink-0 transition-colors ${
                           active ? "bg-[#F97316]/20 text-[#F97316]" : "bg-[#2A2B30] text-[#A1A1AA]"
                         }`}
                       >
                         <Icon size={18} />
                       </div>
 
-                      <div>
-                        <p className="font-semibold text-sm text-white">{role.name}</p>
-                        <p className="text-[11px] text-[#A1A1AA]">{role.desc}</p>
+                      <div className="min-w-0">
+                        <p className="font-semibold text-sm text-white break-words">{role.name}</p>
+                        <p className="text-[11px] text-[#A1A1AA] break-words">{role.desc}</p>
                       </div>
                     </div>
 
                     {active ? (
-                      <div className="flex items-center justify-center h-4 w-4 rounded-full bg-[#F97316]/20 border border-[#F97316]">
+                      <div className="flex items-center justify-center h-4 w-4 shrink-0 rounded-full bg-[#F97316]/20 border border-[#F97316]">
                         <div className="w-2 h-2 rounded-full bg-[#F97316] shadow-[0_0_8px_#F97316]" />
                       </div>
                     ) : (
-                      <div className="h-4 w-4 rounded-full border border-[#2A2B30]" />
+                      <div className="h-4 w-4 shrink-0 rounded-full border border-[#2A2B30]" />
                     )}
                   </button>
                 );
@@ -197,7 +244,7 @@ export default function LoginPage() {
 
           {/* Password */}
           <div>
-            <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center justify-between gap-2 mb-2">
               <label className="block text-xs font-semibold uppercase tracking-wider text-[#A1A1AA]">
                 Password
               </label>
@@ -229,7 +276,7 @@ export default function LoginPage() {
             ) : (
               <>
                 <span>Sign In</span>
-                <ArrowRight size={16} />
+                <ArrowRight size={16} className="shrink-0" />
               </>
             )}
           </button>

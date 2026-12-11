@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import toast from "react-hot-toast";
@@ -10,8 +10,8 @@ import {
   MapPin,
   Truck,
   ShieldCheck,
-  Package,
-  CheckCircle2,
+  AlertTriangle,
+  Loader2,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -22,8 +22,19 @@ import {
 import { OrderCompletionPill } from "@/components/customer/order-completion-pill";
 import { OrderSuccessModal } from "@/components/customer/order-success-modal";
 import { loadCart, removeFromCart, clearCart, CartItem } from "@/lib/cart";
-import { saveAddressItem } from "@/lib/addressStorage";
-import { API_BASE_URL, fetchCurrentUser } from "@/lib/api";
+import {
+  API_BASE_URL,
+  fetchCurrentUser,
+  fetchCustomerProductById,
+} from "@/lib/api";
+import { formatOrderCode } from "@/lib/orderCode";
+import { handleAccountNotApproved, handleUnauthorized } from "@/lib/session";
+
+type CheckoutStockIssue = {
+  type: "unavailable" | "sold_out" | "exceeds_stock";
+  available: number;
+  message: string;
+};
 
 export default function CartCheckoutPage() {
   const router = useRouter();
@@ -32,6 +43,10 @@ export default function CartCheckoutPage() {
   const [isSingleItemMode, setIsSingleItemMode] = useState(false);
   const [singleItemId, setSingleItemId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [checkingStock, setCheckingStock] = useState(false);
+  const [stockIssues, setStockIssues] = useState<
+    Record<string, CheckoutStockIssue>
+  >({});
   const [placingOrder, setPlacingOrder] = useState(false);
   const [currentUser, setCurrentUser] = useState<any>(null);
 
@@ -62,36 +77,102 @@ export default function CartCheckoutPage() {
     longitude?: number;
   } | null>(null);
 
+  const verifyItemsStock = useCallback(async (items: CartItem[]) => {
+    if (items.length === 0) {
+      setStockIssues({});
+      return {};
+    }
+
+    setCheckingStock(true);
+    const results = await Promise.allSettled(
+      items.map((it) => fetchCustomerProductById(it.id)),
+    );
+
+    const nextIssues: Record<string, CheckoutStockIssue> = {};
+    results.forEach((result, idx) => {
+      const item = items[idx];
+      if (!item) return;
+
+      if (result.status !== "fulfilled" || !result.value) {
+        nextIssues[item.id] = {
+          type: "unavailable",
+          available: 0,
+          message: `"${item.name}" is no longer available.`,
+        };
+        return;
+      }
+
+      const prod = result.value;
+      if (prod.isActive === false) {
+        nextIssues[item.id] = {
+          type: "unavailable",
+          available: 0,
+          message: `"${item.name}" is no longer available.`,
+        };
+        return;
+      }
+
+      const liveStock =
+        typeof prod.stock === "number" && Number.isFinite(prod.stock)
+          ? Math.max(0, Math.floor(prod.stock))
+          : 0;
+
+      if (liveStock <= 0) {
+        nextIssues[item.id] = {
+          type: "sold_out",
+          available: 0,
+          message: `"${item.name}" is sold out.`,
+        };
+      } else if (item.quantity > liveStock) {
+        nextIssues[item.id] = {
+          type: "exceeds_stock",
+          available: liveStock,
+          message: `Only ${liveStock} left for "${item.name}" (cart has ${item.quantity}).`,
+        };
+      }
+    });
+
+    setStockIssues(nextIssues);
+    setCheckingStock(false);
+    return nextIssues;
+  }, []);
+
   useEffect(() => {
     const search = typeof window !== "undefined" ? window.location.search : "";
     const params = new URLSearchParams(search);
     const itemId = params.get("itemId");
 
     const cart = loadCart();
+    let selectedItems = cart;
 
     if (itemId) {
       const item = cart.find((entry) => entry.id === itemId);
       if (item) {
-        setItemsToCheckout([item]);
+        selectedItems = [item];
         setIsSingleItemMode(true);
         setSingleItemId(itemId);
-      } else {
-        setItemsToCheckout(cart);
       }
-    } else {
-      setItemsToCheckout(cart);
     }
 
-    // Load current user profile to obtain optional default/home address suggestion
-    fetchCurrentUser()
-      .then((user) => {
-        if (user) {
-          setCurrentUser(user);
+    setItemsToCheckout(selectedItems);
+
+    Promise.allSettled([
+      fetchCurrentUser(),
+      verifyItemsStock(selectedItems),
+    ])
+      .then(([userResult]) => {
+        if (userResult.status === "fulfilled" && userResult.value) {
+          setCurrentUser(userResult.value);
         }
       })
-      .catch(() => {})
       .finally(() => setLoading(false));
-  }, []);
+  }, [verifyItemsStock]);
+
+  const stockIssueList = useMemo(
+    () => Object.values(stockIssues),
+    [stockIssues],
+  );
+  const hasStockIssues = stockIssueList.length > 0;
 
   const totalAmount = useMemo(() => {
     return itemsToCheckout.reduce(
@@ -107,6 +188,14 @@ export default function CartCheckoutPage() {
   const handlePlaceOrder = async (): Promise<boolean | void> => {
     if (itemsToCheckout.length === 0) {
       toast.error("Your cart has no items to checkout.");
+      return false;
+    }
+
+    if (hasStockIssues) {
+      toast.error(
+        stockIssueList[0]?.message ||
+          "Please resolve stock issues in your cart before placing this order.",
+      );
       return false;
     }
 
@@ -136,6 +225,16 @@ export default function CartCheckoutPage() {
     setPlacingOrder(true);
 
     try {
+      const latestIssues = await verifyItemsStock(itemsToCheckout);
+      const latestIssueList = Object.values(latestIssues);
+      if (latestIssueList.length > 0) {
+        toast.error(
+          latestIssueList[0]?.message ||
+            "Stock changed before checkout. Please review your cart.",
+        );
+        return false;
+      }
+
       // 1. Prepare delivery address payload snapshotted for THIS ORDER
       const fullAddressCompiled =
         addressData.fullAddress?.trim() ||
@@ -182,9 +281,22 @@ export default function CartCheckoutPage() {
         body: JSON.stringify(payload),
       });
 
+      if (response.status === 401) {
+        handleUnauthorized({ redirectTo: "/login" });
+        return false;
+      }
+
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.message || "Failed to create order.");
+        const errorData = (await response.json().catch(() => ({}))) as {
+          message?: string;
+        };
+        if (response.status === 403 && errorData?.message === "Account not approved") {
+          handleAccountNotApproved();
+          return false;
+        }
+        toast.error(errorData?.message || "Failed to create order.");
+        void verifyItemsStock(itemsToCheckout);
+        return false;
       }
 
       const createdOrder = await response.json();
@@ -197,8 +309,10 @@ export default function CartCheckoutPage() {
         clearCart();
       }
 
+      const formattedRef = formatOrderCode(orderData.orderId, orderData._id);
+
       setPlacedOrderInfo({
-        orderId: orderData.orderId || `#ORD-${orderData._id?.slice(-4)}`,
+        orderId: orderData.orderId || orderData._id || formattedRef,
         totalAmount: orderData.totalPrice || totalAmount,
         itemsCount: totalItemsCount,
         deliveryAddress: fullAddressCompiled,
@@ -207,9 +321,12 @@ export default function CartCheckoutPage() {
       });
 
       return true;
-    } catch (err: any) {
-      console.error("Checkout order creation error:", err);
-      toast.error(err?.message || "Checkout failed. Please try again.");
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Checkout failed. Please try again.";
+      toast.error(message);
       return false;
     } finally {
       setPlacingOrder(false);
@@ -238,7 +355,7 @@ export default function CartCheckoutPage() {
             <p className="text-xs text-[#A1A1AA]">
               Your cart is empty or items have already been processed.
             </p>
-            <div className="pt-4 flex justify-center gap-3">
+            <div className="pt-4 flex flex-wrap justify-center gap-3">
               <Button
                 type="button"
                 variant="outline"
@@ -262,56 +379,76 @@ export default function CartCheckoutPage() {
   }
 
   return (
-    <div className="space-y-6 max-w-6xl">
-      <div className="flex items-center justify-between">
-        <div>
+    <div className="space-y-6 max-w-6xl min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
           <button
             type="button"
             onClick={() => router.push("/customer/cart")}
             className="inline-flex items-center gap-2 text-xs font-semibold text-[#A1A1AA] hover:text-[#F97316] transition-colors mb-2 cursor-pointer"
           >
-            <ArrowLeft className="h-3.5 w-3.5" />
+            <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
             <span>Back to Cart</span>
           </button>
-          <h1 className="text-3xl font-extrabold text-white font-display tracking-tight">
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white font-display tracking-tight break-words">
             Order Checkout
           </h1>
-          <p className="mt-1 text-sm text-[#A1A1AA]">
+          <p className="mt-1 text-sm text-[#A1A1AA] break-words">
             Review your order details and specify your precise delivery
             destination.
           </p>
         </div>
       </div>
 
+      {hasStockIssues && (
+        <div className="rounded-2xl border border-red-500/35 bg-red-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-red-200">
+          <div className="flex items-start gap-3 min-w-0 flex-1">
+            <AlertTriangle className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="font-bold text-red-300">
+                Stock changed — unable to place order
+              </p>
+              <ul className="space-y-0.5 text-red-200/85 break-words">
+                {stockIssueList.map((issue, idx) => (
+                  <li key={idx}>{issue.message}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => router.push("/customer/cart")}
+            className="border-red-500/40 bg-[#111214] hover:bg-[#1A1B1E] text-xs font-semibold text-white rounded-xl shrink-0 self-start sm:self-auto cursor-pointer"
+          >
+            Return to Cart
+          </Button>
+        </div>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-[1.3fr_0.9fr]">
         {/* Left Column: Delivery Address Section */}
-        <div className="space-y-6">
+        <div className="space-y-6 min-w-0">
           <Card className="border border-[#2A2B30] bg-[#1A1B1E] shadow-sm rounded-3xl overflow-hidden">
             <CardHeader className="border-b border-[#2A2B30] pb-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#F97316]/10 border border-[#F97316]/30 text-[#F97316]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#F97316]/10 border border-[#F97316]/30 text-[#F97316]">
                     <MapPin className="h-4 w-4" />
                   </div>
-                  <div>
-                    <CardTitle className="text-lg font-bold text-white font-display">
+                  <div className="min-w-0">
+                    <CardTitle className="text-lg font-bold text-white font-display truncate">
                       Destination & Recipient
                     </CardTitle>
-                    <p className="text-xs text-[#A1A1AA]">
+                    <p className="text-xs text-[#A1A1AA] break-words">
                       Structured delivery address & courier routing
                     </p>
                   </div>
                 </div>
-
-                {addressData.savedId && (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-[#FDBA74] bg-[#F97316]/10 border border-[#F97316]/25 px-2.5 py-1 rounded-full">
-                    <CheckCircle2 className="h-3 w-3" />
-                    <span>Preset Loaded</span>
-                  </span>
-                )}
               </div>
             </CardHeader>
-            <CardContent className="p-6 sm:p-7">
+            <CardContent className="p-5 sm:p-7">
               <UniversalLocationPicker
                 value={addressData}
                 onChange={setAddressData}
@@ -334,9 +471,9 @@ export default function CartCheckoutPage() {
           </Card>
 
           {/* Delivery Transparency Note */}
-          <div className="flex items-center gap-3 rounded-2xl border border-[#2A2B30] bg-[#111214] p-4 text-xs text-[#A1A1AA]">
+          <div className="flex items-start sm:items-center gap-3 rounded-2xl border border-[#2A2B30] bg-[#111214] p-4 text-xs text-[#A1A1AA] min-w-0">
             <Truck className="h-5 w-5 text-[#F97316] shrink-0" />
-            <span>
+            <span className="min-w-0 break-words">
               Your full structured address is transmitted directly to your
               assigned delivery courier with automatic high-precision GPS
               mapping.
@@ -345,64 +482,82 @@ export default function CartCheckoutPage() {
         </div>
 
         {/* Right Column: Order Summary & Place Order */}
-        <div className="space-y-6">
+        <div className="space-y-6 min-w-0">
           <Card className="border border-[#2A2B30] bg-[#1A1B1E] shadow-sm rounded-3xl overflow-hidden">
             <CardHeader className="border-b border-[#2A2B30] pb-4">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <CardTitle className="text-lg font-bold text-white font-display">
                   Order Summary
                 </CardTitle>
-                <span className="text-xs text-[#A1A1AA]">
-                  {totalItemsCount} {totalItemsCount === 1 ? "item" : "items"}
-                </span>
+                <div className="flex items-center gap-2 text-xs text-[#A1A1AA] shrink-0">
+                  {checkingStock && (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#F97316]" />
+                  )}
+                  <span>
+                    {totalItemsCount} {totalItemsCount === 1 ? "item" : "items"}
+                  </span>
+                </div>
               </div>
             </CardHeader>
-            <CardContent className="space-y-4 p-6">
+            <CardContent className="space-y-4 p-5 sm:p-6">
               <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
-                {itemsToCheckout.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex items-center gap-3 rounded-2xl border border-[#2A2B30] bg-[#111214] p-3"
-                  >
-                    {item.image && (
-                      <div className="relative h-14 w-14 overflow-hidden rounded-xl bg-black shrink-0">
-                        <Image
-                          src={item.image}
-                          alt={item.name}
-                          fill
-                          className="object-cover"
-                        />
+                {itemsToCheckout.map((item) => {
+                  const itemIssue = stockIssues[item.id];
+                  return (
+                    <div
+                      key={item.id}
+                      className={`flex items-center gap-3 rounded-2xl border bg-[#111214] p-3 min-w-0 ${
+                        itemIssue ? "border-red-500/40" : "border-[#2A2B30]"
+                      }`}
+                    >
+                      {item.image && (
+                        <div className="relative h-14 w-14 overflow-hidden rounded-xl bg-black shrink-0">
+                          <Image
+                            src={item.image}
+                            alt={item.name}
+                            fill
+                            className="object-cover"
+                          />
+                        </div>
+                      )}
+                      <div className="flex-1 min-w-0">
+                        <p
+                          title={item.name}
+                          className="truncate text-sm font-semibold text-white"
+                        >
+                          {item.name}
+                        </p>
+                        <p className="text-xs text-[#A1A1AA] mt-0.5 truncate">
+                          Qty: {item.quantity} × ₹{item.price.toLocaleString()}
+                        </p>
+                        {itemIssue && (
+                          <p className="text-[11px] font-mono text-red-400 mt-0.5 break-words">
+                            {itemIssue.message}
+                          </p>
+                        )}
                       </div>
-                    )}
-                    <div className="flex-1 min-w-0">
-                      <p className="truncate text-sm font-semibold text-white">
-                        {item.name}
-                      </p>
-                      <p className="text-xs text-[#A1A1AA] mt-0.5">
-                        Qty: {item.quantity} × ₹{item.price.toLocaleString()}
-                      </p>
+                      <div className="text-right shrink-0">
+                        <p className="text-sm font-bold text-white font-mono">
+                          ₹{(item.price * item.quantity).toLocaleString()}
+                        </p>
+                      </div>
                     </div>
-                    <div className="text-right">
-                      <p className="text-sm font-bold text-white font-mono">
-                        ₹{(item.price * item.quantity).toLocaleString()}
-                      </p>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               <div className="border-t border-[#2A2B30] pt-4 space-y-2 text-xs">
-                <div className="flex items-center justify-between text-[#A1A1AA]">
+                <div className="flex items-center justify-between gap-2 text-[#A1A1AA]">
                   <span>Subtotal</span>
                   <span className="text-white font-semibold">
                     ₹{totalAmount.toLocaleString()}
                   </span>
                 </div>
-                <div className="flex items-center justify-between text-[#A1A1AA]">
+                <div className="flex items-center justify-between gap-2 text-[#A1A1AA]">
                   <span>Delivery Fee</span>
                   <span className="text-emerald-400 font-semibold">Free</span>
                 </div>
-                <div className="flex items-center justify-between text-sm font-bold text-white pt-2.5 border-t border-[#2A2B30]">
+                <div className="flex items-center justify-between gap-2 text-sm font-bold text-white pt-2.5 border-t border-[#2A2B30]">
                   <span>Total Amount</span>
                   <span className="text-base font-bold text-[#F97316] font-display">
                     ₹{totalAmount.toLocaleString()}
@@ -414,16 +569,21 @@ export default function CartCheckoutPage() {
               <div className="pt-4 pb-2 flex flex-col items-center justify-center">
                 <OrderCompletionPill
                   onClick={handlePlaceOrder}
-                  disabled={placingOrder || itemsToCheckout.length === 0}
+                  disabled={
+                    placingOrder ||
+                    checkingStock ||
+                    itemsToCheckout.length === 0 ||
+                    hasStockIssues
+                  }
                   onAnimationFinished={() => {
                     setShowSuccessModal(true);
                   }}
                 />
               </div>
 
-              <div className="flex items-center justify-center gap-1.5 text-[11px] text-[#A1A1AA] pt-1">
-                <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-                <span>Encrypted & Verified Order Processing</span>
+              <div className="flex items-center justify-center gap-1.5 text-[11px] text-[#A1A1AA] pt-1 text-center">
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                <span>Stock &amp; address checked before placement</span>
               </div>
             </CardContent>
           </Card>

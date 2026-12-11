@@ -1,8 +1,5 @@
 const mongoose = require("mongoose");
 const Order = require("../models/Order");
-
-const DeliveryTracking = require("../models/DeliveryTracking");
-const User = require("../models/User");
 const LocationUpdate = require("../models/LocationUpdate");
 
 const resolveOrder = async (orderIdParam) => {
@@ -34,18 +31,6 @@ const resolveOrder = async (orderIdParam) => {
   return null;
 };
 
-exports.getAllDeliveryTracks = async (req, res) => {
-  try {
-    const deliveries = await DeliveryTracking.find().populate("order");
-    res.status(200).json(deliveries);
-  } catch (error) {
-    res.status(500).json({
-      message: "Failed to fetch delivery records",
-      error: error.message,
-    });
-  }
-};
-
 exports.getDeliveryByOrderId = async (req, res) => {
   try {
     const resolved = await resolveOrder(req.params.orderId);
@@ -74,10 +59,57 @@ exports.getDeliveryByOrderId = async (req, res) => {
       return res.status(404).json({ message: "Order not found" });
     }
 
+    // CLOSED / TERMINAL EXCEPTION ORDER: return exact status instead of unclaimed standby
+    if (["cancelled", "failed", "returned"].includes(order.status)) {
+      const estimatedDeliveryByStatus = {
+        cancelled: "Cancelled",
+        failed: "Delivery Failed",
+        returned: "Returned",
+      };
+      const defaultMessageByStatus = {
+        cancelled: "This order has been cancelled",
+        failed: "Delivery attempt failed",
+        returned: "This order has been returned",
+      };
+
+      return res.status(200).json({
+        isClaimed: false,
+        orderId: order.orderId,
+        status: order.status,
+        deliveryStage: order.deliveryStage || "UNCLAIMED",
+        cancelledAt: order.cancelledAt || null,
+        cancellationReason: order.cancellationReason || null,
+        estimatedDelivery: estimatedDeliveryByStatus[order.status],
+        message:
+          (order.status === "cancelled" && order.cancellationReason) ||
+          defaultMessageByStatus[order.status],
+        order: {
+          _id: order._id,
+          orderId: order.orderId,
+          customerName:
+            order.customerName ||
+            order.customerId?.fullName ||
+            "Valued Customer",
+          status: order.status,
+          deliveryStage: order.deliveryStage || "UNCLAIMED",
+          totalPrice: order.totalPrice || order.amount || 0,
+          createdAt: order.createdAt || new Date(),
+          cancelledAt: order.cancelledAt || null,
+          cancellationReason: order.cancellationReason || null,
+          deliveryAddress: order.deliveryAddress,
+        },
+        origin: null,
+        destination: null,
+        currentPosition: null,
+        waypoints: [],
+      });
+    }
+
     // UNCLAIMED ORDER: Customer sees standby state without fake map or fake route
     if (!order.assignedAgent || order.status === "pending" || order.deliveryStage === "UNCLAIMED") {
       return res.status(200).json({
         isClaimed: false,
+        orderId: order.orderId,
         status: "pending",
         deliveryStage: "UNCLAIMED",
         message: "Waiting for a delivery agent to claim your order.",
@@ -205,6 +237,7 @@ exports.getDeliveryByOrderId = async (req, res) => {
     const responsePayload = {
       isClaimed: true,
       _id: `deliv_${order._id}`,
+      orderId: order.orderId,
       status: order.status,
       deliveryStage:
         order.deliveryStage ||
@@ -277,77 +310,6 @@ exports.getDeliveryByOrderId = async (req, res) => {
   } catch (error) {
     res.status(500).json({
       message: "Failed to fetch delivery record",
-      error: error.message,
-    });
-  }
-};
-
-exports.createDeliveryTrack = async (req, res) => {
-  try {
-    const {
-      order,
-      origin,
-      destination,
-      currentPosition,
-      waypoints,
-      status,
-      estimatedDelivery,
-    } = req.body;
-    const newDeliveryTrack = new DeliveryTracking({
-      order,
-      origin,
-      destination,
-      currentPosition,
-      waypoints,
-      status,
-      estimatedDelivery,
-    });
-    const savedDeliveryTrack = await newDeliveryTrack.save();
-    res.status(201).json(savedDeliveryTrack);
-  } catch (error) {
-    res.status(500).json({
-      message: "Failed to create delivery record",
-      error: error.message,
-    });
-  }
-};
-
-exports.updateDeliveryTrack = async (req, res) => {
-  try {
-    const updatedDelivery = await DeliveryTracking.findByIdAndUpdate(
-      req.params.id,
-      req.body,
-      {
-        new: true,
-        runValidators: true,
-      },
-    );
-
-    if (!updatedDelivery) {
-      return res.status(404).json({ message: "Delivery record not found" });
-    }
-
-    res.status(200).json(updatedDelivery);
-  } catch (error) {
-    res.status(500).json({
-      message: "Failed to update delivery record",
-      error: error.message,
-    });
-  }
-};
-
-exports.deleteDeliveryTrack = async (req, res) => {
-  try {
-    const deletedDelivery = await DeliveryTracking.findByIdAndDelete(
-      req.params.id,
-    );
-    if (!deletedDelivery) {
-      return res.status(404).json({ message: "Delivery record not found" });
-    }
-    res.status(200).json({ message: "Delivery record deleted successfully" });
-  } catch (error) {
-    res.status(500).json({
-      message: "Failed to delete delivery record",
       error: error.message,
     });
   }

@@ -1,177 +1,240 @@
 # LogiTrack
 
-A full-stack logistics and supply chain management platform with separate dashboards for business owners, customers, delivery agents and admins. Business owners list products and manage stock, customers place and track orders, delivery agents pick up and deliver them with OTP confirmation, and admins approve new accounts.
+Verified on 2026-12-10 against last commit 3a778e3 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
 
-## How It Works
+> **Student Project Disclaimer:** LogiTrack is a student project built for learning and demonstration. Do not upload real government ID documents or real payment details.
 
-1. **Sign up.** A user registers with a Gmail address and verifies it with a one-time password (OTP) sent by email. Customers are approved immediately. Business owners and delivery agents upload verification documents and wait for an admin to approve them.
-2. **Owner lists products.** An approved business owner adds products with images, sets prices and keeps stock up to date. Every stock change is recorded in an inventory history.
-3. **Customer orders.** A customer browses products, adds them to the cart and checks out. Stock is reduced at the moment the order is placed, and only if enough stock is available, so the same item cannot be sold twice.
-4. **Delivery agent delivers.** An agent claims an order (or a batch of nearby orders). The app suggests a delivery sequence using real road distances, and falls back to straight-line distance if the routing service is unavailable.
-5. **Confirmed with an OTP.** When the agent reaches the customer, a delivery OTP is checked before the order is marked as delivered.
-6. **Everyone sees progress.** Customers follow their order on a map, owners see orders and revenue analytics, and agents see their earnings and delivery history.
+LogiTrack is a full-stack supply chain, inventory, order fulfillment, and last-mile delivery tracking platform built with Next.js 15 (App Router, React 19, TypeScript) and Node.js / Express 5 / MongoDB (Mongoose 9). It provides role-based workspaces for Customers, Business Owners, Delivery Agents, and Admins.
 
-## Features
+---
 
-- **Role-based access:** four roles, each with its own dashboard (owner, customer, delivery agent, admin)
-- **Owner:** product management (add, edit), inventory and restocking with history, order management, delivery agent management, analytics and revenue charts
-- **Customer:** browse products, cart and checkout, order history, order tracking on a map, profile and analytics
-- **Delivery agent:** assigned deliveries, bulk and nearby deliveries, route maps, earnings, delivery history
-- **Admin:** review and approve or reject new user registrations
-- **Authentication:** JWT login with hashed passwords, OTP email verification on registration (Brevo SMTP), forgot-password flow, account deletion
-- **Delivery OTP:** the customer's OTP is verified at hand-over before an order is marked delivered
-- **Notifications:** in-app notifications for order events, automatically cleared after 24 hours
-- **Maps and location:** Leaflet maps with OSRM road routing, address geocoding with Geoapify (OpenStreetMap Nominatim as a fallback)
-- **Media:** product images and verification documents uploaded through Cloudinary
+## Roles and Features
+
+| Role | Entry Route | Implemented Capabilities |
+| :--- | :--- | :--- |
+| **Customer** | `/customer` | Browse active in-stock products (`/customer/products`), manage stock-clamped cart (`/customer/cart`), place orders with atomic stock reservation & address geocoding (`/customer/cart/checkout`), cancel own `pending` / `UNCLAIMED` orders (`/customer/orders`), track two-stage live deliveries (`/customer/tracking`), view spending analytics (`/customer/analytics`), manage profile / password / soft-delete account (`/customer/profile`). |
+| **Business Owner** | `/owner` | Manage product catalog (`/owner/products`, `/owner/products/add`, `/owner/products/[id]/edit`) with Cloudinary image uploads and SKU generation, manage stock via atomic `/restock` & `/adjust` dialogs with audit history (`/owner/inventory`), review incoming orders (`/owner/orders`), monitor delivery dispatches & field couriers (`/owner/delivery`), view revenue & stock analytics (`/owner/analytics`). |
+| **Delivery Agent** | `/delivery/dashboard` | Browse & claim individual pending orders (`claimOrder`, GPS-gated) or nearby batchable orders up to `BATCH_CAP = 10` (`bulkClaimOrders` with OSRM/Haversine stop sequencing, `/delivery/deliveries`), stream browser GPS telemetry & advance two-stage fulfillment (`TO_WAREHOUSE` -> `TO_CUSTOMER` -> `AT_CUSTOMER` -> `OTP_REQUESTED` -> `DELIVERED`, `/delivery/tracking`), verify 6-digit customer handover OTP, view completed history (`/delivery/history`) and calculated earnings (`/delivery/earnings`). |
+| **Admin** | `/admin` | OTP-only login via `/register` using a Gmail account with `role: "Admin"` and `status: "approved"` in MongoDB. View Business Owner and Delivery Agent metrics (`/admin`), inspect side-by-side GSTIN format/check-digit indicators, warehouse pin, and KYC documents (`/admin/pending`), approve/reject individual documents, warehouse locations, and accounts (`/admin/approved`, `/admin/rejected`). Customers are auto-approved and excluded from admin KYC queues. |
+
+*(Planned / partial items such as forgot-password backend recovery, online payment processing, server-side Next.js route middleware, and real-time WebSocket streaming are documented under Limitations and Roadmap below.)*
+
+---
+
+## Architecture Overview
+
+- **Frontend (`/frontend`)**: Next.js 15.5.29 App Router SPA communicating with the backend REST API through a single fetch client (`frontend/lib/api.ts`, `apiRequest`) using `Authorization: Bearer <token>` JWT headers stored in browser `localStorage`. Interactive maps use Leaflet (`react-leaflet`) dynamically imported (`next/dynamic` with `ssr: false`) via `*Inner.tsx` components.
+- **Backend (`/backend`)**: Express `app` constructed in `backend/src/app.js` (CORS, Helmet, `1mb` JSON/urlencoded body parsers, 11 `express-rate-limit` tiers, request logger, 13 `/api/*` route groups + `/health` + `/`, 404 handler, and centralized JSON error handler) and booted by `backend/src/server.js` (`dotenv`, MongoDB connection, `app.listen`).
+- **External Integrations**: MongoDB / Atlas (persistence), Cloudinary (KYC documents & product media), Brevo SMTP (`smtp-relay.brevo.com:2525` for registration/admin OTPs, KYC approval/rejection emails, and delivery handover OTPs, with Gmail/generic SMTP fallback only in `deliveryOtpService.js`), Geoapify & OpenStreetMap Nominatim (geocoding), OpenStreetMap tiles (maps), and OSRM (road-distance route sequencing with Haversine fallback).
+
+Detailed documentation:
+- [Architecture and Mermaid Diagrams](docs/architecture.md)
+- [REST API Reference (65 Endpoints)](docs/api.md)
+- [Business Rules and State Transitions](docs/business-rules.md)
+- [Security Posture, Audit History, and Limitations](docs/security.md)
+- [Developer Guide and Fragile Areas](docs/dev-guide.md)
+
+---
 
 ## Tech Stack
 
-| Layer | Technologies |
-|---|---|
-| Frontend | Next.js, React, TypeScript, Tailwind CSS, shadcn/ui, Leaflet |
-| Backend | Node.js, Express |
-| Database | MongoDB (Mongoose) |
-| Auth | JWT, bcrypt, email OTP |
-| Services | Cloudinary, Geoapify, OSRM, Brevo SMTP |
-| Deployment | Vercel (frontend) |
+| Layer | Technologies (from `package.json`) |
+| :--- | :--- |
+| Frontend | Next.js `15.5.29`, React `^19`, TypeScript `^5.7.3`, Tailwind CSS `^4.2.0`, `@radix-ui/react-*` primitives, `lucide-react` `^0.564.0`, `react-hot-toast` `^2.6.0`, `recharts` `^3.8.1`, `leaflet` `^1.9.4`, `react-leaflet` `^5.0.0`, `next-themes` `^0.4.6` |
+| Backend | Node.js `v22.20.0` (verified; `nodemailer@10.6.3` requires `>=20.0.0`), Express `^5.3.0`, Mongoose `^9.13.2`, Multer `^2.5.0`, Helmet `^8.3.0`, CORS `^2.8.6`, `express-rate-limit` `^8.7.4`, `jsonwebtoken` `^9.0.3`, `bcryptjs` `^3.0.3`, `cloudinary` `^2.10.0`, `nodemailer` `^10.6.3`, `dotenv` `^17.4.2` |
+| Testing | Jest `^30.0.0` (`--runInBand`), Supertest `^7.3.2`, `mongodb-memory-server` `^11.4.0` |
 
-## Project Structure
+---
 
-```
+## Folder Structure
+
+```text
 LogiTrack/
+├── README.md
+├── docs/
+│   ├── api.md                     # Complete 65-endpoint API reference
+│   ├── architecture.md            # System context, lifecycle, sequence Mermaid diagrams
+│   ├── business-rules.md          # Order lifecycle, claiming, stock, KYC, rate limits
+│   ├── dev-guide.md               # Conventions, testing, fragile areas
+│   └── security.md                # Audit history, fixes, trust boundaries, limitations
 ├── backend/
-│   └── src/
-│       ├── config/        # database, Cloudinary, multer (file uploads)
-│       ├── controllers/   # business logic per feature
-│       ├── middleware/    # auth, validation, errors, CORS, request logging
-│       ├── models/        # Mongoose schemas (users, products, orders, deliveries...)
-│       ├── routes/        # API route definitions
-│       ├── services/      # OTP, geocoding, notifications
-│       └── utils/         # distance and route helpers
+│   ├── .env.example               # Backend environment variable placeholders
+│   ├── README.md                  # Backend architecture, routes, models, middleware
+│   ├── jest.config.js             # Jest node test runner configuration
+│   ├── package.json
+│   ├── server.js                  # Root entry wrapper requiring src/server.js
+│   ├── src/
+│   │   ├── app.js                 # Express app definition (testable without DB/listen)
+│   │   ├── server.js              # Loads dotenv, connects MongoDB, binds HTTP port
+│   │   ├── config/                # db.js, cloudinary.js, multer.js
+│   │   ├── controllers/           # auth, admin, order, customer*, product, inventory, delivery*, analytics, notification
+│   │   ├── middleware/            # authenticateToken, authenticateAdmin, corsConfig, rateLimiter, validateUpload, errorHandler, requestLogger
+│   │   ├── models/                # User, Order, product, RegistrationOtp, Notification, LocationUpdate, InventoryHistory
+│   │   ├── routes/                # 13 Express router modules
+│   │   ├── services/              # registrationOtpService, deliveryOtpService, notificationService, geocodingService
+│   │   └── utils/                 # constants, geo, gstin, inventory, uploadToCloudinary
+│   └── tests/                     # Jest + Supertest + MongoMemoryServer test suites
 └── frontend/
-    ├── app/               # Next.js routes: admin, owner, customer, delivery
-    ├── components/        # UI components grouped by role
-    └── lib/               # API client, cart, helpers
+    ├── .env.example               # Frontend environment variable placeholder
+    ├── README.md                  # Frontend role structure, api client, maps, scripts
+    ├── next.config.mjs
+    ├── eslint.config.mjs
+    ├── package.json
+    ├── app/                       # Next.js App Router pages (/admin, /owner, /customer, /delivery, auth & legal)
+    ├── components/                # Role components, common components, kept ui primitives
+    ├── lib/                       # api.ts, cart.ts, orderCode.ts, gstin.ts, inventory.ts, logout.ts, passwordValidation.ts, session.ts, utils.ts
+    └── public/                    # Static assets (placeholder.svg, placeholder.jpg, logos)
 ```
 
-## API Overview
+---
 
-The backend exposes a REST API under `/api`, grouped by feature. Protected routes expect a JWT in the `Authorization: Bearer <token>` header.
-
-| Area | What it covers |
-|---|---|
-| Auth | registration with OTP, login, password reset, profile, account deletion |
-| Products and inventory | product catalogue, stock changes, inventory history |
-| Orders | placing orders, status updates, customer order history |
-| Deliveries | claiming orders, batches, delivery status, delivery OTP, agent earnings |
-| Tracking and locations | order tracking, delivery agent location updates |
-| Analytics | owner and customer dashboards and statistics |
-| Notifications | in-app notifications |
-| Admin | approving or rejecting registrations |
-
-A health check is available at `GET /health`.
-
-## Getting Started
+## Quick Start (Windows)
 
 ### Prerequisites
+- Node.js `>= 20.0.0` (verified on `v22.20.0`) and npm (`10.x`)
+- A MongoDB connection string (local `mongod` or MongoDB Atlas)
+- External service credentials as needed (Brevo/Gmail SMTP for OTP emails, Cloudinary for image/KYC uploads, optional Geoapify API key)
 
-- Node.js 20.19 or newer
-- A MongoDB database (local, or a free MongoDB Atlas cluster)
-- Optional services, depending on what you want to try:
-  - **Brevo SMTP credentials:** needed for the registration OTP email
-  - **Cloudinary account:** needed for product images and the documents owners and agents upload
-  - **Geoapify API key:** optional, address search falls back to OpenStreetMap without it
+### 1. Configure Backend (`backend/.env`)
 
-### 1. Clone the repository
-
-```bash
-git clone https://github.com/Kamalesh-tech31/LogiTrack.git
-cd LogiTrack
+```powershell
+cd C:\Users\Digit\LogiTrack\backend
+Copy-Item .env.example .env
 ```
 
-### 2. Backend
+Edit `backend/.env` with your local/development values (see Environment Variables below). Never commit `.env`. Then install and run:
 
-Create a file named `backend/.env` (never commit it) with your own values:
-
-```env
-# Database
-MONGO_URI=mongodb://127.0.0.1:27017/logitrack_local
-
-# Auth: use a long random string
-JWT_SECRET=replace-with-a-long-random-secret
-
-# Server
-PORT=5000
-FRONTEND_URL=http://localhost:3000
-NODE_ENV=development
-
-# Registration OTP email (Brevo SMTP)
-BREVO_USER=your-brevo-smtp-login
-BREVO_PASS=your-brevo-smtp-key
-
-# Image and document uploads (Cloudinary)
-CLOUDINARY_CLOUD_NAME=your-cloud-name
-CLOUDINARY_API_KEY=your-api-key
-CLOUDINARY_API_SECRET=your-api-secret
-
-# Optional: address search (falls back to OpenStreetMap if empty)
-GEOAPIFY_API_KEY=
-```
-
-Then install and start the server:
-
-```bash
-cd backend
+```powershell
 npm install
 npm run dev
 ```
 
-The backend runs on http://localhost:5000. Open http://localhost:5000/health to confirm it is up.
+Verify health in another terminal (`PORT` defaults to `8000` in `.env.example`, or `5000` in code if `PORT` is unset):
 
-### 3. Frontend
-
-Create `frontend/.env.local` so the frontend knows where the backend is:
-
-```env
-NEXT_PUBLIC_API_URL=http://localhost:5000
+```powershell
+curl.exe http://localhost:8000/health
 ```
 
-Then install and start it in a second terminal:
+### 2. Configure Frontend (`frontend/.env.local`)
 
-```bash
-cd frontend
+```powershell
+cd C:\Users\Digit\LogiTrack\frontend
+Copy-Item .env.example .env.local
 npm install
 npm run dev
 ```
 
-Open http://localhost:3000.
+Open `http://localhost:3000`. Note: keep `NEXT_PUBLIC_API_URL` aligned with the backend `PORT` (`http://localhost:8000` when using `backend/.env.example`).
 
-### 4. Try it out
+---
 
-1. Register as a **Customer** with a Gmail address and verify the OTP. Customers can log in straight away.
-2. Registering as a **Business Owner** or **Delivery Agent** also needs the verification documents, and an admin must approve the account before it can log in.
-3. Once an owner has added products, a customer can order them and a delivery agent can claim and deliver the order.
-4. In development mode (`NODE_ENV=development`) the delivery OTP is also returned in the API response, so you can test hand-over without email.
+## Complete Environment Variable Table
 
-## Environment Variables
+All variables observed in `backend/.env.example`, `frontend/.env.example`, and `process.env.*` lookups across `backend/src/` and `frontend/`:
 
-| Variable | Required | Purpose |
-|---|---|---|
-| `MONGO_URI` | Yes | MongoDB connection string |
-| `JWT_SECRET` | Yes | Signs login tokens |
-| `PORT` | No | Backend port, default 5000 |
-| `FRONTEND_URL` | No | Frontend address used for CORS and email links, default http://localhost:3000 |
-| `NODE_ENV` | No | `development` locally, `production` when deployed |
-| `BREVO_USER`, `BREVO_PASS` | For signup | SMTP login for the registration OTP email |
-| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | For uploads | Product images and verification documents |
-| `GEOAPIFY_API_KEY` | No | Address search; OpenStreetMap is used without it |
-| `NEXT_PUBLIC_API_URL` | Yes (frontend) | Backend address used by the frontend |
+| Scope | Variable | Default / `.env.example` Value | Required | Purpose |
+| :--- | :--- | :--- | :--- | :--- |
+| Backend | `PORT` | `5000` in code (`8000` in `.env.example`) | No | HTTP listen port in `src/server.js`. |
+| Backend | `MONGO_URI` / `MONGODB_URI` | `mongodb://localhost:27017/devfusion` | Yes | MongoDB connection URI (`src/config/db.js`). |
+| Backend | `JWT_SECRET` | `your_jwt_secret_here` | Yes | Signs & verifies auth JWTs (`authController`, `authenticateToken`, `authenticateAdmin`, `rateLimiter`). |
+| Backend | `FRONTEND_URL` | `http://localhost:3000` | No | Startup log & CORS allowlist (`src/server.js`, `corsConfig.js`). |
+| Backend / Frontend | `NODE_ENV` | `development` (fallback) | No | Controls `devOtp` exposure (`deliveryOtpService.js`), startup log, and production Vercel `<Analytics />` mounting (`frontend/app/layout.tsx`). |
+| Backend | `TRUST_PROXY` | `false` | No | Express `trust proxy` setting (`false`, `"true"`/`"1"`, hop count, or string). |
+| Backend | `ADMIN_SESSION_TTL` | `24h` | No | JWT expiry for Admin OTP sessions (`authController.js`). |
+| Backend | `REGISTRATION_TOKEN_SECRET` | Falls back to `JWT_SECRET` | No | Signs short-lived post-OTP registration token. |
+| Backend | `REGISTRATION_TOKEN_TTL` | `15m` | No | TTL of registration token (`registrationOtpService.js`). |
+| Backend | `REGISTRATION_OTP_EXPIRY_MINUTES` | `5` | No | Registration/Admin OTP lifetime in minutes. |
+| Backend | `REGISTRATION_OTP_RESEND_COOLDOWN_SECONDS` | `60` | No | Minimum wait between OTP sends. |
+| Backend | `REGISTRATION_OTP_MAX_RESENDS` | `5` | No | Max OTP resends per window. |
+| Backend | `REGISTRATION_OTP_RESEND_WINDOW_MINUTES` | `15` | No | Resend counter reset window in minutes. |
+| Backend | `REGISTRATION_OTP_MAX_ATTEMPTS` | `5` | No | Wrong OTP verification attempts before lock (`429`). |
+| Backend | `DELIVERY_OTP_EXPIRY_MINUTES` | `10` | No | Customer handover OTP expiry in minutes (`deliveryOtpService.js`). |
+| Backend | `BREVO_USER`, `BREVO_PASS` | placeholders | For email | Primary Brevo SMTP transport (`smtp-relay.brevo.com:2525` in `registrationOtpService.js`, `adminController.js`, `deliveryOtpService.js`). |
+| Backend | `MAIL_FROM` | `LogiTrack <verified-sender@example.com>` | For Brevo mail | Verified Brevo sender address used by `registrationOtpService.js`, `adminController.js`, and Brevo-level `deliveryOtpService.js` (falls back to `GMAIL_USER` only in `deliveryOtpService.js`). |
+| Backend | `EMAIL_USER`, `EMAIL_PASS` | none | Fallback | Third-level Gmail SMTP fallback (`service: "gmail"`) used only in `deliveryOtpService.js` for delivery handover OTPs. |
+| Backend | `GMAIL_USER`, `GMAIL_APP_PASSWORD` | placeholders | Fallback | Gmail SMTP fallback transport used only in `deliveryOtpService.js` for delivery handover OTPs. |
+| Backend | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | placeholders | For uploads | Product image and KYC document uploads (`config/cloudinary.js`). |
+| Backend | `GEOAPIFY_API_KEY` | placeholder | No | Primary geocoding in `geocodingService.js`; falls back to OpenStreetMap Nominatim if unset. |
+| Backend | `RATE_LIMIT_GLOBAL_MAX` / `_WINDOW_MS` | `1000` / `900000` | No | Global API limiter per JWT user or IP. |
+| Backend | `RATE_LIMIT_LOGIN_IP_MAX` / `_ACCOUNT_MAX` / `_WINDOW_MS` | `30` / `10` / `900000` | No | Login brute-force protection (`skipSuccessfulRequests: true`). |
+| Backend | `RATE_LIMIT_REQUEST_OTP_IP_MAX` / `_EMAIL_MAX` / `_WINDOW_MS` | `10` / `5` / `900000` | No | OTP request rate limits. |
+| Backend | `RATE_LIMIT_VERIFY_OTP_IP_MAX` / `_EMAIL_MAX` / `_WINDOW_MS` | `20` / `10` / `900000` | No | OTP verify rate limits. |
+| Backend | `RATE_LIMIT_REGISTER_UPLOADS_MAX` / `_WINDOW_MS` | `5` / `3600000` | No | Registration multipart upload IP rate limit. |
+| Backend | `RATE_LIMIT_ACCOUNT_SENSITIVE_MAX` / `_WINDOW_MS` | `10` / `900000` | No | Password update & account deletion limit per verified user. |
+| Backend | `RATE_LIMIT_DELIVERY_OTP_GEN_MAX` / `_WINDOW_MS` | `6` / `900000` | No | Delivery OTP generation limit per user + order. |
+| Backend | `RATE_LIMIT_DELIVERY_OTP_VERIFY_MAX` / `_WINDOW_MS` | `10` / `900000` | No | Delivery OTP verification limit per user + order. |
+| Backend | `UPLOAD_DOC_MAX_FILE_SIZE_BYTES`, `_MAX_FILES`, `_MAX_PARTS` | `5242880` / `4` / `64` | No | KYC document multipart limits (5 MB, 4 files, 64 parts). |
+| Backend | `UPLOAD_PRODUCT_MAX_FILE_SIZE_BYTES`, `_MAX_FILES`, `_MAX_PARTS` | `3145728` / `1` / `61` | No | Product image upload limits (3 MB, 1 file, 61 parts). |
+| Backend | `UPLOAD_MAX_FIELDS`, `UPLOAD_MAX_FIELD_SIZE_BYTES` | `60` / `102400` | No | Non-file multipart field limits (60 fields, 100 KB each). |
+| Frontend | `NEXT_PUBLIC_API_URL` | `http://localhost:8000` | Yes | Base URL used by `frontend/lib/api.ts` for all API calls. |
 
-## Roadmap
+---
 
-- Automated tests and a CI pipeline
-- Live location streaming for delivery tracking
-- A formal order status workflow with a full event history
-- Transactions for multi-item orders and batch assignments
-- Further security hardening: stricter route-level authorization, rate limiting, upload limits
-- Docker setup and API documentation
+## Ports and Scripts
+
+- **Default Backend Port**: `8000` (from `backend/.env.example`; code falls back to `5000` if `PORT` is unset)
+- **Default Frontend Port**: `3000`
+
+### Backend Scripts (`cd backend`)
+- `npm start` — `node src/server.js` (production server)
+- `npm run dev` — `nodemon src/server.js` (dev reload server)
+- `npm test` — `jest --runInBand` (11 suites / 89 isolated tests using `mongodb-memory-server`)
+
+### Frontend Scripts (`cd frontend`)
+- `npm run dev` — `next dev`
+- `npm run build` — `next build --no-lint` (38 static pages / 36 routes)
+- `npm start` — `next start`
+- `npm run check:case` — `node scripts/check-import-case.mjs` (import path casing verification)
+- `npm run lint` — `eslint .` (currently fails on ESLint 9 config mismatch; see Limitations)
+
+---
+
+## How to Create the Admin Account
+
+Admins sign in without a password via Gmail OTP on `/register` (password logins are explicitly rejected for `Admin` in `backend/src/controllers/authController.js`). To provision an Admin:
+1. Register a Gmail account normally on `/register` (e.g., as a `Customer`, which completes OTP verification and inserts a `User` document).
+2. In your MongoDB database (`users` collection), update that user document so `role` is `"Admin"` and `status` is `"approved"` (and `isActive` is `true`).
+3. Visit `/register`, enter that Gmail address, verify the OTP emailed via Brevo SMTP, and you will receive an Admin JWT session (`ADMIN_SESSION_TTL`, default `24h`) and be routed to `/admin`.
+
+---
+
+## Testing
+
+- **Backend Integration and Unit Suites** (verified 11/11 suites, 89/89 tests passing against `mongodb-memory-server`; never loads `.env` or touches Atlas):
+  ```powershell
+  cd C:\Users\Digit\LogiTrack\backend
+  npm test
+  ```
+- **Frontend TypeScript, Case Check, and Production Build** (verified 0 TypeScript errors, 0 case mismatches, and 38/38 generated static pages across 36 routes):
+  ```powershell
+  cd C:\Users\Digit\LogiTrack\frontend
+  npx.cmd tsc --noEmit
+  npm.cmd run check:case
+  npm.cmd run build
+  ```
+
+---
+
+## Security Summary
+
+- **Applied Hardening**: Helmet headers, `trust proxy` explicit configuration, 12 per-IP/per-user rate limiters, 1 MB JSON/urlencoded limits, Multer memory storage + magic-byte signature validation (`validateUpload.js`), strict `authenticateAdmin` gate, constant-time `login` (`bcrypt.compare` before account status checks) with `authenticateTokenAllowUnapproved` scoped only to `GET /api/auth/me`, field allowlists + Cloudinary/URL validation on product & profile writes, separated `/api/auth/me` vs. `/api/auth/me/kyc` (409 active-order lock + admin re-review reset), `isBusinessOwner` gate on `GET /api/orders/business`, `KYC_MANAGED_ROLES` gate on `rejectUser`, atomic order creation stock decrement (`$gte`) + `rollbackReservedItems`, atomic customer `deleteOrder` cancellation, atomic `cancelOpenOrders` stock restoration on account deletion (`pending`/`processing`/`assigned`), cancelled-order accounting exclusions & terminal delivery guards, atomic `approveUser` KYC doc + warehouse gate, atomic per-order `bulkClaimOrders` with per-agent mutex & `BATCH_CAP = 10` enforcement, atomic inventory restock/adjust with unified `stock <= minStock` threshold, GSTIN format + Luhn mod-36 admin aid, unified `User`-only delivery agent fleet queries, `RoleGuard` + centralized `localStorage` session clearing on `401` (`403` unapproved redirect), and `npm audit --omit=dev` clean on backend (`0` vulnerabilities; `2` advisories remain in frontend `next@15.5.29` / nested `postcss@8.4.31`).
+- See [docs/security.md](docs/security.md) for full details and commit history.
+
+---
+
+## Limitations and Roadmap (Planned)
+
+### Known Current Limitations
+- Nested `postcss@8.4.31` inside `next@15.5.29` (`high`) and a moderate `next@15.5.29` advisory remain in frontend `npm audit --omit=dev` (resolving requires Next 16). Dev-only audit advisories remain in `jest` / `nodemon` / `@typescript-eslint` chains.
+- `frontend/eslint.config.mjs` uses legacy `extends` syntax with ESLint 9 (`TypeError: Plugin "next" not found`), and `frontend/next.config.mjs` enables `typescript.ignoreBuildErrors: true` and `eslint.ignoreDuringBuilds: true`.
+- Next.js has no server-side `middleware.ts`; role guards live on client layouts (`RoleGuard.tsx` and `AdminLayout` reading `frontend/lib/session.ts`), and JWTs reside in `localStorage`.
+- `corsConfig.js` allows unrecognized browser origins during development while setting `credentials: true`; `rateLimiter.js` uses in-memory `MemoryStore`; public auth endpoints have no CAPTCHA.
+- `frontend/app/forgot-password/page.tsx` is a UI-only placeholder (no backend password-reset endpoint exists).
+- Cloudinary KYC URLs are public assets without signed/private access tokens and are not automatically purged on account soft-deletion; `deliveryController.assignOrder` does not check driver `status === "approved"` or `isActive: true`.
+
+### Planned Roadmap
+- **[Planned]** Move auth sessions from `localStorage` to `HttpOnly` cookies with Next.js `middleware.ts` server-side route guards.
+- **[Planned]** Restrict `corsConfig.js` fallback in production, enforce approved/active courier checks in `assignOrder`, and add server-side CAPTCHA/bot protection on public auth routes.
+- **[Planned]** Backend password reset flow for `/forgot-password` and real payment gateway integration (currently mocked / COD-style pending order flow).
+- **[Planned]** Upgrade to Next.js 16 (resolving nested `postcss@8.4.31`), fix `eslint.config.mjs` with `FlatCompat` / ESLint 9 flat config, and remove `ignoreBuildErrors` / `ignoreDuringBuilds` in `next.config.mjs`.
+- **[Planned]** Redis-backed distributed rate limiting, signed private Cloudinary URLs for KYC uploads, and multi-document MongoDB replica-set transactions.

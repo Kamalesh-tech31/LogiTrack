@@ -74,22 +74,22 @@ export function HomeAddressPrompt({ user, onAddressSaved }: HomeAddressPromptPro
   return (
     <>
       {/* Non-blocking suggestion banner */}
-      <div className="rounded-3xl border border-[#F97316]/30 bg-gradient-to-r from-[#F97316]/10 via-[#1A1B1E] to-[#1A1B1E] p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-in fade-in-0 duration-300">
-        <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+      <div className="rounded-3xl border border-[#F97316]/30 bg-gradient-to-r from-[#F97316]/10 via-[#1A1B1E] to-[#1A1B1E] p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-in fade-in-0 duration-300 min-w-0">
+        <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#F97316]/20 border border-[#F97316]/40 text-[#F97316] shadow-[0_0_15px_rgba(249,115,22,0.2)]">
             <Home className="h-5 w-5" />
           </div>
-          <div>
-            <h4 className="text-sm font-bold text-white font-display">
+          <div className="min-w-0 flex-1">
+            <h4 className="text-sm font-bold text-white font-display break-words">
               Add your Home Address for faster checkout
             </h4>
-            <p className="text-xs text-[#A1A1AA] mt-0.5">
+            <p className="text-xs text-[#A1A1AA] mt-0.5 break-words">
               Save your address once to auto-suggest it when placing orders. You can always change delivery destinations at checkout.
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
           <Button
             size="sm"
             onClick={() => setIsModalOpen(true)}
@@ -111,20 +111,20 @@ export function HomeAddressPrompt({ user, onAddressSaved }: HomeAddressPromptPro
       {/* Interactive Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="relative w-full max-w-xl rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-6 sm:p-7 shadow-2xl space-y-5 my-8 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-[#2A2B30] pb-3.5">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#F97316]/15 border border-[#F97316]/30 text-[#F97316]">
+          <div className="relative w-full max-w-xl rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-6 sm:p-7 shadow-2xl space-y-5 my-8 max-h-[90vh] overflow-y-auto min-w-0">
+            <div className="flex items-center justify-between gap-2 border-b border-[#2A2B30] pb-3.5 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#F97316]/15 border border-[#F97316]/30 text-[#F97316]">
                   <Home className="h-4 w-4" />
                 </div>
-                <h3 className="text-base font-bold text-white font-display">
+                <h3 className="text-base font-bold text-white font-display truncate">
                   Set Your Home Address
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="text-[#A1A1AA] hover:text-white p-1 rounded-lg hover:bg-[#2A2B30] transition"
+                className="text-[#A1A1AA] hover:text-white p-1 rounded-lg hover:bg-[#2A2B30] transition shrink-0"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -138,7 +138,7 @@ export function HomeAddressPrompt({ user, onAddressSaved }: HomeAddressPromptPro
               roleContext="customer"
             />
 
-            <div className="flex justify-end gap-2.5 pt-4 border-t border-[#2A2B30]">
+            <div className="flex flex-wrap justify-end gap-2.5 pt-4 border-t border-[#2A2B30]">
               <Button
                 variant="outline"
                 onClick={() => setIsModalOpen(false)}

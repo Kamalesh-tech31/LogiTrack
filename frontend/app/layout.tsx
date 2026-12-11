@@ -5,6 +5,7 @@ import { Toaster } from "react-hot-toast";
 
 import { ThemeProvider } from "@/components/theme-provider";
 import { ChunkErrorRecovery } from "@/components/common/ChunkErrorRecovery";
+import { DisclaimerModal } from "@/components/common/DisclaimerModal";
 
 import "./globals.css";
 
@@ -56,6 +57,7 @@ export default function RootLayout({
       >
         <ChunkErrorRecovery />
         <ThemeProvider>
+          <DisclaimerModal />
           <Toaster position="top-right" />
           {children}
           {process.env.NODE_ENV === "production" && <Analytics />}

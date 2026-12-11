@@ -16,6 +16,7 @@ import {
   Navigation,
 } from "lucide-react";
 import StatusBadge from "./StatusBadge";
+import { formatOrderCode } from "@/lib/orderCode";
 
 interface Props {
   id: string;
@@ -24,10 +25,17 @@ interface Props {
   address: string;
   eta: string;
   status: string;
-  priority: string;
+  priority?: string | null;
   contact?: string;
-  location?: string;
-  lastUpdated?: string;
+  location?: string | null;
+  lastUpdated?: string | null;
+  agentLocation?: {
+    latitude: number;
+    longitude: number;
+    accuracy?: number | null;
+    updatedAt?: string | null;
+  } | null;
+  isClaimed?: boolean;
   customerVerified?: boolean;
   hasActiveOtp?: boolean;
   isClaimable?: boolean;
@@ -45,17 +53,28 @@ interface Props {
   onStatusUpdate?: (id: string, status: string, otp?: string) => Promise<void>;
 }
 
-function formatDisplayId(rawId: string) {
-  if (!rawId) return "#ORD";
-  if (rawId.startsWith("ORD-")) {
-    const parts = rawId.split("-");
-    const last = parts[parts.length - 1];
-    return `#${last.slice(-4)}`;
-  }
-  if (rawId.length > 8) {
-    return `#${rawId.slice(-4).toUpperCase()}`;
-  }
-  return `#${rawId}`;
+const TERMINAL_STATUSES = new Set([
+  "delivered",
+  "completed",
+  "cancelled",
+  "failed",
+  "failed-attempt",
+  "failed attempt",
+  "returned",
+]);
+
+function formatRelativeAge(isoTimestamp: string, nowMs: number): string {
+  const targetMs = new Date(isoTimestamp).getTime();
+  if (Number.isNaN(targetMs)) return "";
+  const diffMs = Math.max(0, nowMs - targetMs);
+  const diffSeconds = Math.floor(diffMs / 1000);
+  if (diffSeconds < 60) return "Just now";
+  const diffMinutes = Math.floor(diffSeconds / 60);
+  if (diffMinutes < 60) return `${diffMinutes}m ago`;
+  const diffHours = Math.floor(diffMinutes / 60);
+  if (diffHours < 24) return `${diffHours}h ago`;
+  const diffDays = Math.floor(diffHours / 24);
+  return `${diffDays}d ago`;
 }
 
 const DeliveryCard = ({
@@ -67,6 +86,8 @@ const DeliveryCard = ({
   status,
   priority,
   lastUpdated,
+  agentLocation,
+  isClaimed,
   customerVerified = false,
   hasActiveOtp = false,
   isClaimable = false,
@@ -89,7 +110,20 @@ const DeliveryCard = ({
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [resendCooldown, setResendCooldown] = useState(0);
-  const displayId = formatDisplayId(orderId || id);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const displayId = formatOrderCode(orderId, id);
+
+  const syncTimestamp =
+    agentLocation?.updatedAt ||
+    (lastUpdated && lastUpdated !== "Live" ? lastUpdated : null);
+
+  useEffect(() => {
+    if (!syncTimestamp) return;
+    const timer = setInterval(() => {
+      setNowMs(Date.now());
+    }, 30000);
+    return () => clearInterval(timer);
+  }, [syncTimestamp]);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -100,10 +134,42 @@ const DeliveryCard = ({
   }, [resendCooldown]);
 
   const normalizedStatus = (status || "").toLowerCase();
+  const isTerminal =
+    TERMINAL_STATUSES.has(normalizedStatus) || deliveryStage === "DELIVERED";
   const isDelivered =
     normalizedStatus === "delivered" ||
     normalizedStatus === "completed" ||
     deliveryStage === "DELIVERED";
+  const isPendingOrUnclaimed =
+    normalizedStatus === "pending" ||
+    deliveryStage === "UNCLAIMED" ||
+    isClaimable ||
+    (isClaimed === false && !isMyDelivery);
+  const isActiveClaimed =
+    !isTerminal &&
+    !isPendingOrUnclaimed &&
+    (isClaimed === true || isMyDelivery);
+
+  const gpsTimestamp = agentLocation?.updatedAt || null;
+  const gpsMs = gpsTimestamp ? new Date(gpsTimestamp).getTime() : NaN;
+  const hasValidGps = !Number.isNaN(gpsMs);
+  const syncMs = syncTimestamp ? new Date(syncTimestamp).getTime() : NaN;
+  const hasValidSync = !Number.isNaN(syncMs);
+  const isLiveGpsActive =
+    isActiveClaimed && hasValidGps && nowMs - gpsMs < 2 * 60 * 1000;
+
+  let gpsLabel = isTerminal ? "GPS inactive" : "Awaiting GPS sync";
+  if (isLiveGpsActive) {
+    gpsLabel = "Live GPS Active";
+  } else if (isPendingOrUnclaimed && !hasValidGps) {
+    gpsLabel = "Awaiting GPS sync";
+  } else if (hasValidSync && syncTimestamp) {
+    const relativeAge = formatRelativeAge(syncTimestamp, nowMs);
+    gpsLabel =
+      relativeAge === "Just now"
+        ? "Last seen just now"
+        : `Last seen ${relativeAge}`;
+  }
 
   const handleCopyId = () => {
     const fullId = orderId || id;
@@ -200,17 +266,20 @@ const DeliveryCard = ({
   };
 
   return (
-    <div className="bg-[#1A1B1E] border border-[#2A2B30] rounded-3xl p-5 hover:border-[#F97316]/50 transition-all duration-200 shadow-sm flex flex-col justify-between space-y-4">
-      <div>
+    <div className="bg-[#1A1B1E] border border-[#2A2B30] rounded-3xl p-5 hover:border-[#F97316]/50 transition-all duration-200 shadow-sm flex flex-col justify-between space-y-4 min-w-0 overflow-hidden">
+      <div className="min-w-0">
         {/* Header: Customer Name, ID & Status Badge */}
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-base font-bold text-white font-display">
+        <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 min-w-0">
+              <h3
+                title={customer || "Valued Customer"}
+                className="text-base font-bold text-white font-display min-w-0 truncate"
+              >
                 {customer || "Valued Customer"}
               </h3>
               {sequenceOrder && (
-                <span className="px-2 py-0.5 rounded-lg bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-[11px] font-bold">
+                <span className="shrink-0 px-2 py-0.5 rounded-lg bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-[11px] font-bold">
                   Stop #{sequenceOrder}
                 </span>
               )}
@@ -218,7 +287,7 @@ const DeliveryCard = ({
                 type="button"
                 onClick={handleCopyId}
                 title={`Copy full ID: ${orderId || id}`}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#111214] border border-[#2A2B30] text-[11px] font-mono text-[#A1A1AA] hover:text-[#F97316] hover:border-[#F97316]/40 transition cursor-pointer"
+                className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#111214] border border-[#2A2B30] text-[11px] font-mono text-[#A1A1AA] hover:text-[#F97316] hover:border-[#F97316]/40 transition cursor-pointer"
               >
                 <span>{displayId}</span>
                 {copied ? (
@@ -229,34 +298,44 @@ const DeliveryCard = ({
               </button>
             </div>
 
-            <p className="text-[11px] text-[#A1A1AA] mt-1">
+            <p className="text-[11px] text-[#A1A1AA] mt-1 truncate">
               {isDelivered
                 ? "Delivery Completed"
-                : isMyDelivery
-                  ? "Active Live Tracking"
-                  : "Available in Fleet Pool"}
+                : isLiveGpsActive
+                  ? "Live GPS Active"
+                  : isMyDelivery || isClaimed
+                    ? "Active Assignment"
+                    : "Available in Fleet Pool"}
             </p>
           </div>
 
-          <StatusBadge status={status} />
+          <div className="shrink-0">
+            <StatusBadge status={status} />
+          </div>
         </div>
 
         {/* 3-Tier Meta Chips */}
-        <div className="mt-4 grid grid-cols-2 gap-3">
-          <div className="rounded-2xl border border-[#2A2B30] bg-[#111214] p-3.5">
+        <div className="mt-4 grid grid-cols-2 gap-3 min-w-0">
+          <div className="rounded-2xl border border-[#2A2B30] bg-[#111214] p-3.5 min-w-0">
             <p className="text-[11px] uppercase tracking-wider text-[#A1A1AA] font-semibold">
               Priority Tier
             </p>
-            <p className="text-white text-sm font-bold mt-1">
+            <p
+              title={priority || "Standard"}
+              className="text-white text-sm font-bold mt-1 truncate"
+            >
               {priority || "Standard"}
             </p>
           </div>
 
-          <div className="rounded-2xl border border-[#2A2B30] bg-[#111214] p-3.5">
+          <div className="rounded-2xl border border-[#2A2B30] bg-[#111214] p-3.5 min-w-0">
             <p className="text-[11px] uppercase tracking-wider text-[#A1A1AA] font-semibold">
               Estimated Arrival
             </p>
-            <p className="text-[#FDBA74] text-sm font-bold mt-1">
+            <p
+              title={eta || "In Transit"}
+              className="text-[#FDBA74] text-sm font-bold mt-1 truncate"
+            >
               {eta || "In Transit"}
             </p>
           </div>
@@ -264,13 +343,21 @@ const DeliveryCard = ({
 
         {/* Warehouse Pickup Info (if present) */}
         {(pickupName || pickupAddress?.fullAddress) && (
-          <div className="mt-3 p-3 rounded-2xl border border-sky-500/20 bg-sky-500/5 text-xs text-[#A1A1AA] flex items-start gap-2">
+          <div className="mt-3 p-3 rounded-2xl border border-sky-500/20 bg-sky-500/5 text-xs text-[#A1A1AA] flex items-start gap-2 min-w-0">
             <Store size={14} className="text-sky-400 shrink-0 mt-0.5" />
-            <div>
-              <p className="text-white font-semibold">
+            <div className="min-w-0 flex-1">
+              <p
+                title={pickupName || "Merchant Warehouse"}
+                className="text-white font-semibold truncate"
+              >
                 Pickup: {pickupName || "Merchant Warehouse"}
               </p>
-              <p className="text-[11px] text-[#A1A1AA] mt-0.5 truncate">
+              <p
+                title={
+                  pickupAddress?.fullAddress || "Verified Merchant Location"
+                }
+                className="text-[11px] text-[#A1A1AA] mt-0.5 truncate"
+              >
                 {pickupAddress?.fullAddress || "Verified Merchant Location"}
               </p>
             </div>
@@ -278,37 +365,50 @@ const DeliveryCard = ({
         )}
 
         {/* Customer Address Telemetry */}
-        <div className="mt-3 pt-3 border-t border-[#2A2B30]/60 space-y-2 text-xs text-[#A1A1AA]">
-          <div className="flex items-start gap-2">
+        <div className="mt-3 pt-3 border-t border-[#2A2B30]/60 space-y-2 text-xs text-[#A1A1AA] min-w-0">
+          <div className="flex items-start gap-2 min-w-0">
             <MapPin size={14} className="text-[#F97316] shrink-0 mt-0.5" />
-            <span className="text-[#F4F4F5] font-medium leading-relaxed">
+            <span className="min-w-0 flex-1 break-words text-[#F4F4F5] font-medium leading-relaxed">
               Drop-off: {address || "Address not provided"}
             </span>
           </div>
 
-          <div className="flex items-center justify-between text-xs text-[#A1A1AA] pt-1">
-            <span className="flex items-center gap-1.5 text-emerald-400 font-medium">
-              <Truck size={14} />
-              <span>Live GPS Active</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#A1A1AA] pt-1">
+            <span
+              className={`flex items-center gap-1.5 font-medium ${
+                isLiveGpsActive
+                  ? "text-emerald-400"
+                  : isActiveClaimed && hasValidSync
+                    ? "text-amber-300"
+                    : "text-[#A1A1AA]"
+              }`}
+            >
+              <Truck size={14} className="shrink-0" />
+              <span>{gpsLabel}</span>
             </span>
-            {lastUpdated && (
-              <span className="font-mono text-[11px]">Sync: {lastUpdated}</span>
+            {hasValidSync && syncTimestamp && (
+              <span
+                title={new Date(syncMs).toLocaleString()}
+                className="font-mono text-[11px] shrink-0"
+              >
+                Sync: {formatRelativeAge(syncTimestamp, nowMs)}
+              </span>
             )}
           </div>
         </div>
 
         {/* Inline Feedback Alerts */}
         {actionError && (
-          <div className="mt-3 flex items-center gap-2 p-2.5 rounded-xl border border-red-500/30 bg-red-500/10 text-xs text-red-300">
+          <div className="mt-3 flex items-center gap-2 p-2.5 rounded-xl border border-red-500/30 bg-red-500/10 text-xs text-red-300 min-w-0">
             <AlertCircle size={14} className="shrink-0 text-red-400" />
-            <span>{actionError}</span>
+            <span className="min-w-0 flex-1 break-words">{actionError}</span>
           </div>
         )}
 
         {actionSuccess && (
-          <div className="mt-3 flex items-center gap-2 p-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-xs text-emerald-300">
+          <div className="mt-3 flex items-center gap-2 p-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-xs text-emerald-300 min-w-0">
             <CheckCircle2 size={14} className="shrink-0 text-emerald-400" />
-            <span>{actionSuccess}</span>
+            <span className="min-w-0 flex-1 break-words">{actionSuccess}</span>
           </div>
         )}
 
@@ -385,9 +485,9 @@ const DeliveryCard = ({
             {/* Stage 4: OTP Requested (Awaiting Verification) */}
             {deliveryStage === "OTP_REQUESTED" && (
               <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-white">
-                    <ShieldCheck size={14} className="text-[#F97316]" />
+                    <ShieldCheck size={14} className="shrink-0 text-[#F97316]" />
                     <span>Doorstep OTP Verification</span>
                   </div>
                   <button
@@ -423,12 +523,12 @@ const DeliveryCard = ({
                     onChange={(e) =>
                       setOtpInput(e.target.value.replace(/\D/g, ""))
                     }
-                    className="flex-1 px-3 py-2 bg-[#111214] border border-[#2A2B30] rounded-xl text-xs font-mono text-white placeholder-[#A1A1AA]/50 focus:border-[#F97316]/60 focus:outline-none transition tracking-widest text-center"
+                    className="min-w-0 flex-1 px-3 py-2 bg-[#111214] border border-[#2A2B30] rounded-xl text-xs font-mono text-white placeholder-[#A1A1AA]/50 focus:border-[#F97316]/60 focus:outline-none transition tracking-widest text-center"
                   />
                   <button
                     type="submit"
                     disabled={loadingAction || otpInput.length < 6}
-                    className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-xs font-bold text-white transition disabled:opacity-40 cursor-pointer shadow-[0_0_12px_rgba(16,185,129,0.3)]"
+                    className="shrink-0 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-xs font-bold text-white transition disabled:opacity-40 cursor-pointer shadow-[0_0_12px_rgba(16,185,129,0.3)]"
                   >
                     {loadingAction ? "Verifying..." : "Verify & Complete"}
                   </button>

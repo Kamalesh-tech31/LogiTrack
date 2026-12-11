@@ -1,0 +1,125 @@
+const express = require("express");
+const deliveryAgentRoutes = require("./routes/deliveryAgents");
+const adminRoutes = require("./routes/adminRoutes");
+
+/* =========================
+   Middleware Imports
+========================= */
+const helmet = require("helmet");
+const corsConfig = require("./middleware/corsConfig");
+const errorHandler = require("./middleware/errorHandler");
+const requestLogger = require("./middleware/requestLogger");
+const { globalLimiter } = require("./middleware/rateLimiter");
+
+/* =========================
+   Customer Routes
+========================= */
+const customerProductRoutes = require("./routes/customerProductRoutes");
+const customerOrderRoutes = require("./routes/customerOrderRoutes");
+const deliveryTrackingRoutes = require("./routes/deliveryTrackingRoutes");
+const customerAnalyticsRoutes = require("./routes/customerAnalyticsRoutes");
+
+/* =========================
+   Admin / Delivery Routes
+========================= */
+const productRoutes = require("./routes/productRoutes");
+const orderRoutes = require("./routes/orderRoutes");
+const inventoryRoutes = require("./routes/inventoryRoutes");
+const deliveryRoutes = require("./routes/deliveries");
+const analyticsRoutes = require("./routes/analyticsRoutes");
+const authRoutes = require("./routes/authRoutes");
+const notificationRoutes = require("./routes/notificationRoutes");
+
+/* =========================
+   App Setup
+========================= */
+const app = express();
+
+// Trust proxy configuration for reverse proxies / load balancers (defaults to OFF)
+const trustProxySetting = process.env.TRUST_PROXY;
+if (trustProxySetting === "true" || trustProxySetting === "1") {
+  app.set("trust proxy", 1);
+} else if (
+  trustProxySetting &&
+  trustProxySetting !== "false" &&
+  trustProxySetting !== "0" &&
+  trustProxySetting !== "off"
+) {
+  const numericHops = Number(trustProxySetting);
+  app.set("trust proxy", Number.isNaN(numericHops) ? trustProxySetting : numericHops);
+} else {
+  app.set("trust proxy", false);
+}
+
+/* =========================
+   Global Middleware
+========================= */
+app.use(corsConfig);
+
+app.use(helmet());
+
+app.use(express.json({ limit: "1mb" }));
+app.use(express.urlencoded({ extended: true, limit: "1mb" }));
+
+app.use(globalLimiter);
+
+app.use(requestLogger);
+
+/* =========================
+   Health Routes
+========================= */
+app.get("/health", (req, res) => {
+  res.status(200).json({
+    success: true,
+    message: "Server is running",
+    uptime: process.uptime(),
+    timestamp: new Date().toISOString(),
+    database: "MongoDB",
+  });
+});
+
+app.get("/", (req, res) => {
+  res.send("Backend Running");
+});
+
+/* =========================
+   Authentication Routes
+========================= */
+app.use("/api/auth", authRoutes);
+
+/* =========================
+   Customer APIs
+========================= */
+app.use("/api/customer/products", customerProductRoutes);
+app.use("/api/customer/orders", customerOrderRoutes);
+app.use("/api/delivery", deliveryTrackingRoutes);
+app.use("/api/customer/analytics", customerAnalyticsRoutes);
+
+/* =========================
+   Admin / Delivery APIs
+========================= */
+app.use("/api/products", productRoutes);
+app.use("/api/orders", orderRoutes);
+app.use("/api/inventory", inventoryRoutes);
+app.use("/api/deliveries", deliveryRoutes);
+app.use("/api/delivery-agents", deliveryAgentRoutes);
+app.use("/api/analytics", analyticsRoutes);
+app.use("/api/notifications", notificationRoutes);
+app.use("/api/admin", adminRoutes);
+
+/* =========================
+   404 Handler
+========================= */
+app.use((req, res) => {
+  res.status(404).json({
+    success: false,
+    message: "Route not found",
+  });
+});
+
+/* =========================
+   Error Handler
+========================= */
+app.use(errorHandler);
+
+module.exports = app;

@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { History, CheckCircle2, RotateCcw, Clock, Copy, Check } from "lucide-react";
+import { History, CheckCircle2, RotateCcw, Clock, Copy, Check, Ban } from "lucide-react";
 
 import StatsCard from "@/components/delivery/StatsCard";
 import StatusBadge from "@/components/delivery/StatusBadge";
 import type { DeliveryRecord } from "@/components/delivery/deliveryData";
 import { fetchHistory } from "@/lib/api";
+import { formatOrderCode } from "@/lib/orderCode";
 
 function formatAverageDuration(ms: number) {
   if (!ms || ms <= 0) return "--";
@@ -17,17 +18,17 @@ function formatAverageDuration(ms: number) {
   return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`;
 }
 
-function formatDisplayId(rawId: string) {
-  if (!rawId) return "#ORD";
-  if (rawId.startsWith("ORD-")) {
-    const parts = rawId.split("-");
-    const last = parts[parts.length - 1];
-    return `#${last.slice(-4)}`;
-  }
-  if (rawId.length > 8) {
-    return `#${rawId.slice(-4).toUpperCase()}`;
-  }
-  return `#${rawId}`;
+function formatCompletionTime(value?: string | null): string {
+  if (!value) return "--";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return parsed.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 export default function HistoryPage() {
@@ -68,17 +69,22 @@ export default function HistoryPage() {
     };
   }, []);
 
-  const completedCount = history.filter(
-    (item) => item.status === "completed" || item.status === "delivered",
-  ).length;
+  const completedDeliveries = history.filter((item) => {
+    const status = (item.status || "").toLowerCase();
+    return status === "completed" || status === "delivered";
+  });
+  const completedCount = completedDeliveries.length;
   const returnCount = history.filter(
-    (item) => item.status === "returned",
+    (item) => (item.status || "").toLowerCase() === "returned",
+  ).length;
+  const cancelledCount = history.filter(
+    (item) => (item.status || "").toLowerCase() === "cancelled",
   ).length;
 
   const averageDeliveryTime = (() => {
-    if (history.length === 0) return null;
+    if (completedDeliveries.length === 0) return null;
 
-    const durations = history
+    const durations = completedDeliveries
       .map((delivery) => {
         const raw = delivery as DeliveryRecord & {
           raw?: {
@@ -119,7 +125,7 @@ export default function HistoryPage() {
   };
 
   return (
-    <div className="space-y-8 max-w-7xl mx-auto">
+    <div className="space-y-8 max-w-7xl mx-auto min-w-0">
       {/* Header */}
       <div>
         <p className="text-[11px] uppercase tracking-[0.25em] text-[#A1A1AA] font-mono">
@@ -129,12 +135,12 @@ export default function HistoryPage() {
           Delivery History
         </h1>
         <p className="text-[#A1A1AA] mt-1.5 text-sm max-w-2xl leading-relaxed">
-          Comprehensive log of completed handoffs, route durations, and fulfillment records.
+          Comprehensive log of completed handoffs, returned or cancelled orders, and route durations.
         </p>
       </div>
 
       {/* Top Stat Summary */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
         <StatsCard
           title="Delivered Handoffs"
           value={String(completedCount)}
@@ -150,10 +156,17 @@ export default function HistoryPage() {
         />
 
         <StatsCard
+          title="Cancelled"
+          value={String(cancelledCount)}
+          description="Orders cancelled prior to handoff"
+          icon={Ban}
+        />
+
+        <StatsCard
           title="Average Transit Time"
           value={averageDeliveryTime ?? "--"}
           description={
-            history.length === 0
+            completedDeliveries.length === 0
               ? "Awaiting first completed delivery"
               : "Calculated from actual dispatch to delivery timestamps"
           }
@@ -169,7 +182,7 @@ export default function HistoryPage() {
           <p className="text-sm font-medium text-white">Loading delivery history...</p>
         </div>
       ) : error ? (
-        <div className="rounded-3xl border border-red-500/30 bg-red-500/10 p-6 text-red-300">
+        <div className="rounded-3xl border border-red-500/30 bg-red-500/10 p-6 text-red-300 min-w-0 break-words">
           {error}
         </div>
       ) : history.length === 0 ? (
@@ -193,46 +206,99 @@ export default function HistoryPage() {
                   <th className="p-4">Destination</th>
                   <th className="p-4">Transit Time</th>
                   <th className="p-4">Status</th>
-                  <th className="p-4 pr-6 text-right">Completion Time</th>
+                  <th className="p-4 pr-6 text-right">Completed / Closed</th>
                 </tr>
               </thead>
 
               <tbody className="divide-y divide-[#2A2B30]/60">
                 {history.map((delivery) => {
-                  const rawId = delivery.id;
-                  const displayId = formatDisplayId(rawId);
-                  const isCopied = copiedId === rawId;
+                  const fullId = delivery.orderId || delivery.id;
+                  const displayId = formatOrderCode(delivery.orderId, delivery.id);
+                  const isCopied = copiedId === fullId;
+                  const destinationText = delivery.city || delivery.address || "--";
+                  const normalizedStatus = (delivery.status || "").toLowerCase();
+                  const isCancelled = normalizedStatus === "cancelled";
+                  const isNonCompletedTerminal =
+                    isCancelled ||
+                    normalizedStatus === "failed" ||
+                    normalizedStatus === "failed-attempt" ||
+                    normalizedStatus === "failed attempt" ||
+                    normalizedStatus === "returned";
+                  const rawRecord = delivery.raw as
+                    | {
+                        cancelledAt?: string | null;
+                        cancellationReason?: string | null;
+                      }
+                    | undefined;
+                  const cancelledAtValue =
+                    delivery.cancelledAt ?? rawRecord?.cancelledAt ?? null;
+                  const cancellationReason =
+                    delivery.cancellationReason ??
+                    rawRecord?.cancellationReason ??
+                    null;
+                  const timestampValue = isCancelled
+                    ? cancelledAtValue || delivery.lastUpdated
+                    : delivery.lastUpdated;
 
                   return (
                     <tr
                       key={delivery.id}
                       className="hover:bg-[#111214]/60 transition-colors"
                     >
-                      <td className="p-4 pl-6 font-mono text-white">
+                      <td className="p-4 pl-6 font-mono text-white whitespace-nowrap">
                         <button
                           type="button"
-                          onClick={() => handleCopyId(rawId)}
-                          title={`Copy full ID: ${rawId}`}
-                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-[#111214] border border-[#2A2B30] text-[11px] font-mono text-[#A1A1AA] hover:text-[#F97316] hover:border-[#F97316]/40 transition cursor-pointer"
+                          onClick={() => handleCopyId(fullId)}
+                          title={`Copy full ID: ${fullId}`}
+                          className="shrink-0 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-[#111214] border border-[#2A2B30] text-[11px] font-mono text-[#A1A1AA] hover:text-[#F97316] hover:border-[#F97316]/40 transition cursor-pointer"
                         >
                           <span>{displayId}</span>
                           {isCopied ? <Check size={10} className="text-green-400" /> : <Copy size={10} />}
                         </button>
                       </td>
-                      <td className="p-4 font-bold text-white font-display">
+                      <td
+                        title={delivery.customer}
+                        className="p-4 font-bold text-white font-display max-w-[180px] truncate"
+                      >
                         {delivery.customer}
                       </td>
-                      <td className="p-4 text-[#A1A1AA]">
-                        {delivery.city || delivery.address || "--"}
+                      <td
+                        title={destinationText}
+                        className="p-4 text-[#A1A1AA] max-w-[240px] truncate"
+                      >
+                        {destinationText}
                       </td>
-                      <td className="p-4 text-[#FDBA74] font-medium">
-                        {delivery.eta || "--"}
+                      <td className="p-4 text-[#FDBA74] font-medium whitespace-nowrap">
+                        {isNonCompletedTerminal ? "--" : delivery.eta || "--"}
                       </td>
                       <td className="p-4">
-                        <StatusBadge status={delivery.status} />
+                        <div className="flex flex-col items-start gap-1">
+                          <StatusBadge status={delivery.status} />
+                          {isCancelled &&
+                            (cancellationReason || cancelledAtValue) && (
+                              <div className="text-[11px] text-[#A1A1AA] leading-snug max-w-[220px] space-y-0.5">
+                                {cancellationReason && (
+                                  <p
+                                    className="truncate"
+                                    title={cancellationReason}
+                                  >
+                                    {cancellationReason}
+                                  </p>
+                                )}
+                                {cancelledAtValue && (
+                                  <p className="font-mono text-[10px] text-[#A1A1AA]/80 whitespace-nowrap">
+                                    {formatCompletionTime(cancelledAtValue)}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                        </div>
                       </td>
-                      <td className="p-4 pr-6 text-right text-[#A1A1AA] font-mono">
-                        {delivery.lastUpdated || "--"}
+                      <td
+                        title={timestampValue || undefined}
+                        className="p-4 pr-6 text-right text-[#A1A1AA] font-mono whitespace-nowrap"
+                      >
+                        {formatCompletionTime(timestampValue)}
                       </td>
                     </tr>
                   );

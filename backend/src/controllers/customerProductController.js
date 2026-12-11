@@ -1,3 +1,4 @@
+const mongoose = require("mongoose");
 const Product = require("../models/product");
 
 exports.getAllProducts = async (req, res) => {
@@ -17,7 +18,11 @@ exports.getAllProducts = async (req, res) => {
 
 exports.getProductById = async (req, res) => {
   try {
-    const product = await Product.findById(req.params.id);
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(404).json({ message: "Product not found" });
+    }
+    const product = await Product.findOne({ _id: id, isActive: true });
     if (!product) {
       return res.status(404).json({ message: "Product not found" });
     }
@@ -26,76 +31,5 @@ exports.getProductById = async (req, res) => {
     res
       .status(500)
       .json({ message: "Failed to fetch product", error: error.message });
-  }
-};
-
-exports.createProduct = async (req, res) => {
-  try {
-    const {
-      name,
-      description,
-      category,
-      image,
-      price,
-      stock,
-      rating,
-      featured,
-      deliveryTime,
-    } = req.body;
-
-    const newProduct = new CustomerProduct({
-      name,
-      description,
-      category,
-      image,
-      price,
-      stock,
-      rating,
-      featured,
-      deliveryTime,
-    });
-
-    const savedProduct = await newProduct.save();
-    res.status(201).json(savedProduct);
-  } catch (error) {
-    res
-      .status(500)
-      .json({ message: "Failed to create product", error: error.message });
-  }
-};
-
-exports.updateProduct = async (req, res) => {
-  try {
-    const updatedProduct = await CustomerProduct.findByIdAndUpdate(
-      req.params.id,
-      req.body,
-      { new: true, runValidators: true },
-    );
-
-    if (!updatedProduct) {
-      return res.status(404).json({ message: "Product not found" });
-    }
-
-    res.status(200).json(updatedProduct);
-  } catch (error) {
-    res
-      .status(500)
-      .json({ message: "Failed to update product", error: error.message });
-  }
-};
-
-exports.deleteProduct = async (req, res) => {
-  try {
-    const deletedProduct = await CustomerProduct.findByIdAndDelete(
-      req.params.id,
-    );
-    if (!deletedProduct) {
-      return res.status(404).json({ message: "Product not found" });
-    }
-    res.status(200).json({ message: "Product deleted successfully" });
-  } catch (error) {
-    res
-      .status(500)
-      .json({ message: "Failed to delete product", error: error.message });
   }
 };

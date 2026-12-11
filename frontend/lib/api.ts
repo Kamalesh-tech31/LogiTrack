@@ -1,5 +1,154 @@
 import type { DeliveryRecord } from "@/components/delivery/deliveryData";
-export type DeliveryItem = DeliveryRecord;
+import { handleAccountNotApproved, handleUnauthorized } from "@/lib/session";
+
+const AUTH_EXEMPT_401_PATHS = new Set([
+  "/api/auth/login",
+  "/api/auth/register",
+  "/api/auth/register/request-otp",
+  "/api/auth/register/verify-otp",
+]);
+
+export type OwnerDeliveryAgentSummary = {
+  _id: string;
+  name: string;
+  email?: string | null;
+};
+
+export type OwnerDeliveryRawOrder = {
+  _id?: string;
+  orderId?: string;
+  assignedAgent?:
+    | string
+    | {
+        _id?: string;
+        id?: string;
+        name?: string;
+        fullName?: string;
+        email?: string;
+      }
+    | null;
+  [key: string]: unknown;
+};
+
+export type OwnerDeliveryRecord = Omit<DeliveryRecord, "agent" | "raw"> & {
+  agent?: OwnerDeliveryAgentSummary | null;
+  raw?: OwnerDeliveryRawOrder | null;
+};
+
+export interface CustomerProduct {
+  _id: string;
+  id?: string;
+  name: string;
+  description?: string;
+  price: number;
+  category?: string;
+  stock: number;
+  minStock?: number;
+  sku?: string;
+  images?: string[];
+  isActive?: boolean;
+  createdAt?: string;
+}
+
+export interface CustomerOrderItem {
+  product?: string | { _id?: string; name?: string; price?: number; images?: string[] };
+  name?: string;
+  quantity: number;
+  price: number;
+}
+
+export interface CustomerOrderSummary {
+  id?: string;
+  _id?: string;
+  orderId?: string;
+  customer?: string;
+  customerName?: string;
+  customer_name?: string;
+  status?: string;
+  amount?: number;
+  totalPrice?: number;
+  date?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
+  sequenceOrder?: number | null;
+  items?: CustomerOrderItem[];
+}
+
+export interface OwnerProductRecord {
+  _id: string;
+  name: string;
+  sku?: string;
+  description?: string;
+  price: number;
+  category?: string;
+  stock: number;
+  minStock?: number;
+  images?: string[];
+  isActive?: boolean;
+  createdAt?: string;
+}
+
+export interface OwnerOrderRecord {
+  _id: string;
+  orderId: string;
+  customerName: string;
+  items: Array<{
+    product?: OwnerProductRecord;
+    quantity: number;
+    price: number;
+  }>;
+  totalPrice: number;
+  status: string;
+  shippedAt?: string | null;
+  deliveredAt?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
+}
+
+export interface OwnerDeliveryAgentRecord {
+  _id: string;
+  name: string;
+  contact: string;
+  isAvailable?: boolean;
+  vehicle?: string;
+  agentStatus?: string;
+}
+
+export interface InventoryProduct {
+  _id: string;
+  name: string;
+  sku?: string;
+  stock: number;
+  minStock: number;
+  price: number;
+  category?: string;
+}
+
+export interface InventoryHistoryEntry {
+  _id: string;
+  ownerId?: string;
+  productId?: string;
+  productName: string;
+  type?: "restock" | "adjustment" | "legacy";
+  action: string;
+  quantity: number;
+  previousStock?: number;
+  newStock?: number;
+  note?: string;
+  details: string;
+  timestamp?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface InventoryMutationResult {
+  product: InventoryProduct;
+  history: InventoryHistoryEntry;
+}
 
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -8,6 +157,7 @@ export interface DashboardData {
   activeDeliveries: number;
   completedDeliveries: number;
   followUps: number;
+  pendingClaimCount?: number;
   avgEta: string;
   routeUpdates: number;
   activeRoutes: DeliveryRecord[];
@@ -32,22 +182,10 @@ export interface EarningsResponse {
     perOrderPremium?: number;
     premiumThreshold?: number;
     bonusThreshold?: number;
+    bonusStep?: number;
+    bonusPerStep?: number;
     bonusAmount?: number;
   };
-}
-
-export interface LocationUpdatePayload {
-  deliveryId: string;
-  latitude: number;
-  longitude: number;
-  source: "manual" | "browser";
-  displayName: string;
-  formattedAddress: string;
-  city: string;
-  state: string;
-  country: string;
-  postalCode: string;
-  timestamp: string;
 }
 
 export interface AppNotification {
@@ -108,32 +246,40 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   });
 
   if (!response.ok) {
-    if (response.status === 401 && path.startsWith("/api/admin")) {
-      if (typeof window !== "undefined") {
-        localStorage.removeItem("token");
-        localStorage.removeItem("role");
-        localStorage.removeItem("user");
-        localStorage.removeItem("userId");
-        localStorage.removeItem("userName");
-        localStorage.removeItem("userEmail");
-        window.location.href = "/register";
-      }
-    }
-    let errorBody: any = null;
+    let errorBody: { message?: string; error?: string } | null = null;
     try {
-      errorBody = await response.json();
+      errorBody = (await response.json()) as { message?: string; error?: string };
     } catch {
       errorBody = null;
     }
 
-    throw new Error(
+    const normalizedPath = path.split("?")[0];
+    if (
+      response.status === 401 &&
+      !AUTH_EXEMPT_401_PATHS.has(normalizedPath)
+    ) {
+      handleUnauthorized({
+        redirectTo: normalizedPath.startsWith("/api/admin")
+          ? "/register"
+          : "/login",
+      });
+    } else if (
+      response.status === 403 &&
+      errorBody?.message === "Account not approved"
+    ) {
+      handleAccountNotApproved();
+    }
+
+    const error = new Error(
       errorBody?.message ||
         errorBody?.error ||
         `Request failed with status ${response.status}`,
-    );
+    ) as Error & { status?: number };
+    error.status = response.status;
+    throw error;
   }
 
-  let json: any = null;
+  let json: unknown = null;
   try {
     json = await response.json();
   } catch {
@@ -141,7 +287,7 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   if (json && typeof json === "object" && "data" in json) {
-    return json.data as T;
+    return (json as { data: T }).data;
   }
 
   return json as T;
@@ -151,51 +297,30 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
    Existing APIs
 ========================= */
 
-export async function fetchOrders(search?: string): Promise<any[]> {
+export async function fetchOrders(search?: string): Promise<CustomerOrderSummary[]> {
   const path = search
     ? `/api/customer/orders?search=${encodeURIComponent(search)}`
     : "/api/customer/orders";
-  return apiRequest<any[]>(path);
+  return apiRequest<CustomerOrderSummary[]>(path);
 }
 
-export async function fetchProducts(): Promise<any[]> {
-  return apiRequest<any[]>("/api/customer/products");
+export async function fetchProducts(): Promise<CustomerProduct[]> {
+  return apiRequest<CustomerProduct[]>("/api/customer/products");
+}
+
+export async function fetchCustomerProductById(id: string): Promise<CustomerProduct> {
+  return apiRequest<CustomerProduct>(`/api/customer/products/${encodeURIComponent(id)}`);
 }
 
 // Customer-specific endpoints (public-facing)
-export async function fetchCustomerOrders(): Promise<any[]> {
-  return apiRequest<any[]>("/api/customer/orders");
-}
-
-export async function fetchCustomerProducts(): Promise<any[]> {
-  return apiRequest<any[]>("/api/customer/products");
-}
-
-export async function createCustomerOrder(orderData: unknown): Promise<any> {
-  return apiRequest<any>("/api/customer/orders", {
-    method: "POST",
-    body: JSON.stringify(orderData),
-  });
+export async function fetchCustomerOrders(): Promise<CustomerOrderSummary[]> {
+  return apiRequest<CustomerOrderSummary[]>("/api/customer/orders");
 }
 
 export async function cancelOrder(orderId: string): Promise<any> {
   return apiRequest<any>(`/api/orders/${orderId}`, {
     method: "DELETE",
   });
-}
-
-export async function geocodeAddressApi(address: string): Promise<any> {
-  return apiRequest<any>("/api/orders/geocode", {
-    method: "POST",
-    body: JSON.stringify({ address }),
-  });
-}
-
-export async function getAddressSuggestionsApi(query: string): Promise<any[]> {
-  const res = await apiRequest<any>(
-    `/api/orders/address-suggestions?query=${encodeURIComponent(query)}`,
-  );
-  return Array.isArray(res) ? res : res?.data || [];
 }
 
 export async function requestRegistrationOtp(email: string): Promise<{
@@ -281,10 +406,6 @@ export async function deleteCurrentAccount(payload: {
   });
 }
 
-export async function fetchTrackingByOrderId(orderId: string): Promise<any> {
-  return apiRequest<any>(`/api/tracking/order/${orderId}`);
-}
-
 export async function fetchDeliveryByOrderId(orderId: string): Promise<any> {
   return apiRequest<any>(`/api/delivery/order/${orderId}`);
 }
@@ -310,19 +431,15 @@ export async function fetchAnalytics(): Promise<OwnerAnalyticsData> {
   return apiRequest<OwnerAnalyticsData>("/api/analytics");
 }
 
-export async function fetchDashboardStats(): Promise<any> {
-  return apiRequest<any>("/api/stats");
-}
-
 /* =========================
    Owner APIs
 ========================= */
-export async function fetchOwnerProducts(): Promise<any[]> {
-  return apiRequest<any[]>("/api/products");
+export async function fetchOwnerProducts(): Promise<OwnerProductRecord[]> {
+  return apiRequest<OwnerProductRecord[]>("/api/products");
 }
 
-export async function fetchOwnerProductById(id: string): Promise<any> {
-  return apiRequest<any>(`/api/products/${id}`);
+export async function fetchOwnerProductById(id: string): Promise<OwnerProductRecord> {
+  return apiRequest<OwnerProductRecord>(`/api/products/${id}`);
 }
 
 export async function generateOwnerSku(name?: string): Promise<{ success: boolean; sku: string }> {
@@ -372,60 +489,65 @@ export async function deleteOwnerProduct(id: string): Promise<any> {
   });
 }
 
-export async function fetchOwnerInventory(): Promise<any> {
-  const res = await apiRequest<any>("/api/inventory");
+export async function fetchOwnerInventory(): Promise<InventoryProduct[]> {
+  const res = await apiRequest<InventoryProduct[] | { data?: InventoryProduct[] }>("/api/inventory");
   return Array.isArray(res) ? res : res?.data || [];
 }
 
-export async function fetchOwnerInventoryHistory(): Promise<any> {
-  const res = await apiRequest<any>("/api/inventory/history");
+export async function fetchOwnerInventoryHistory(): Promise<InventoryHistoryEntry[]> {
+  const res = await apiRequest<InventoryHistoryEntry[] | { data?: InventoryHistoryEntry[] }>(
+    "/api/inventory/history",
+  );
   return Array.isArray(res) ? res : res?.data || [];
 }
 
-export async function updateOwnerStock(
+export async function restockOwnerProduct(
   productId: string,
-  payload: unknown,
-): Promise<any> {
-  return apiRequest<any>(`/api/inventory/${productId}`, {
-    method: "PUT",
+  payload: { quantity: number; note?: string },
+): Promise<InventoryMutationResult> {
+  return apiRequest<InventoryMutationResult>(`/api/inventory/${productId}/restock`, {
+    method: "POST",
     body: JSON.stringify(payload),
   });
 }
 
-export async function fetchOwnerOrders(): Promise<any[]> {
-  return apiRequest<any[]>("/api/orders/business");
+export async function adjustOwnerStock(
+  productId: string,
+  payload: { newStock: number; reason: string },
+): Promise<InventoryMutationResult> {
+  return apiRequest<InventoryMutationResult>(`/api/inventory/${productId}/adjust`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchOwnerOrders(): Promise<OwnerOrderRecord[]> {
+  return apiRequest<OwnerOrderRecord[]>("/api/orders/business");
 }
 
 export async function fetchOwnerDeliveries(params?: {
   owner?: boolean;
   status?: string;
   mine?: boolean;
-}): Promise<any> {
+}): Promise<OwnerDeliveryRecord[]> {
   let path = "/api/deliveries";
   const qs: string[] = [];
   if (params?.owner) qs.push("owner=true");
   if (params?.status) qs.push(`status=${encodeURIComponent(params.status)}`);
   if (params?.mine) qs.push("mine=true");
   if (qs.length) path += `?${qs.join("&")}`;
-  return apiRequest<any>(path);
+  return apiRequest<OwnerDeliveryRecord[]>(path);
 }
 
 export async function assignOrderToAgent(orderId: string, agentId: string) {
-  return apiRequest<any>(`/api/deliveries/orders/${orderId}/assign`, {
+  return apiRequest<OwnerDeliveryRecord>(`/api/deliveries/orders/${orderId}/assign`, {
     method: "POST",
     body: JSON.stringify({ agentId }),
   });
 }
 
-export async function fetchOwnerDeliveryAgents(): Promise<any> {
-  return apiRequest<any>("/api/delivery-agents");
-}
-
-export async function createOwnerDeliveryAgent(payload: unknown): Promise<any> {
-  return apiRequest<any>("/api/delivery-agents", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
+export async function fetchOwnerDeliveryAgents(): Promise<OwnerDeliveryAgentRecord[]> {
+  return apiRequest<OwnerDeliveryAgentRecord[]>("/api/delivery-agents");
 }
 
 /* =========================
@@ -527,17 +649,6 @@ export async function verifyCustomerDeliveryOtp(
   });
 }
 
-export async function acceptDelivery(
-  orderOrDeliveryId: string,
-): Promise<DeliveryRecord | { success?: boolean; batchable: true; message: string }> {
-  return apiRequest<any>(
-    `/api/deliveries/orders/${orderOrDeliveryId}/accept`,
-    {
-      method: "POST",
-    },
-  );
-}
-
 export async function addOrderToBatch(
   orderOrDeliveryId: string,
 ): Promise<{ success: boolean; message: string }> {
@@ -630,50 +741,66 @@ export async function updateDeliveryStatus(
   });
 }
 
-export async function createDelivery(
-  payload: Partial<DeliveryRecord>,
-): Promise<DeliveryRecord> {
-  return apiRequest<DeliveryRecord>("/api/deliveries", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
+export interface UserDocumentInfo {
+  path?: string;
+  status?: "pending" | "approved" | "rejected";
+  rejectionReason?: string;
 }
 
-export async function updateDelivery(
-  id: string,
-  payload: Partial<DeliveryRecord>,
-): Promise<DeliveryRecord> {
-  return apiRequest<DeliveryRecord>(`/api/deliveries/${id}`, {
-    method: "PUT",
-    body: JSON.stringify(payload),
-  });
+export interface WarehouseAddressPayload {
+  businessName?: string;
+  doorNo?: string;
+  street?: string;
+  area?: string;
+  city?: string;
+  state?: string;
+  postalCode?: string;
+  country?: string;
+  fullAddress?: string;
+  latitude?: number;
+  longitude?: number;
+  status?: "pending" | "approved" | "rejected";
+  isVerified?: boolean;
+  rejectionReason?: string;
+  verifiedAt?: string;
 }
 
-export async function deleteDelivery(id: string): Promise<{ success: true }> {
-  return apiRequest<{ success: true }>(`/api/deliveries/${id}`, {
-    method: "DELETE",
-  });
+export interface CurrentUserProfile {
+  _id?: string;
+  id?: string;
+  fullName: string;
+  email: string;
+  phone?: string;
+  role: string;
+  status?: "pending" | "approved" | "rejected";
+  applicationRejectionReason?: string;
+  businessName?: string;
+  gstNumber?: string;
+  businessAddress?: string;
+  defaultAddress?: {
+    label?: string;
+    fullAddress?: string;
+    street?: string;
+    doorNo?: string;
+    area?: string;
+    city?: string;
+    state?: string;
+    postalCode?: string;
+    country?: string;
+    latitude?: number;
+    longitude?: number;
+  } | null;
+  warehouseAddress?: WarehouseAddressPayload | null;
+  documents?: {
+    aadhaar?: UserDocumentInfo;
+    drivingLicense?: UserDocumentInfo;
+    gstCertificate?: UserDocumentInfo;
+    shopLicense?: UserDocumentInfo;
+  };
 }
 
-export async function saveLocationUpdate(
-  payload: LocationUpdatePayload,
-): Promise<{ success: true }> {
-  return apiRequest<{ success: true }>("/api/location-updates", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-}
-
-export async function fetchLatestLocationUpdate(
-  deliveryId: string,
-): Promise<any> {
-  return apiRequest<any>(
-    `/api/location-updates/latest?deliveryId=${encodeURIComponent(deliveryId)}`,
-  );
-}
-
-export async function fetchCurrentUser(): Promise<any> {
-  return apiRequest<any>("/api/auth/me");
+export async function fetchCurrentUser(): Promise<CurrentUserProfile> {
+  return apiRequest<CurrentUserProfile>("/api/auth/me");
 }
 
 export async function updateCurrentUser(payload: {
@@ -682,10 +809,33 @@ export async function updateCurrentUser(payload: {
   businessName?: string;
   gstNumber?: string;
   businessAddress?: string;
-}): Promise<any> {
-  return apiRequest<any>("/api/auth/me", {
+  defaultAddress?: {
+    label?: string;
+    fullAddress?: string;
+    street?: string;
+    doorNo?: string;
+    area?: string;
+    city?: string;
+    state?: string;
+    postalCode?: string;
+    country?: string;
+    latitude?: number;
+    longitude?: number;
+    businessName?: string;
+  } | null;
+}): Promise<CurrentUserProfile> {
+  return apiRequest<CurrentUserProfile>("/api/auth/me", {
     method: "PUT",
     body: JSON.stringify(payload),
+  });
+}
+
+export async function updateKycProfile(
+  payload: FormData,
+): Promise<CurrentUserProfile> {
+  return apiRequest<CurrentUserProfile>("/api/auth/me/kyc", {
+    method: "PUT",
+    body: payload,
   });
 }
 
@@ -769,6 +919,8 @@ export interface AdminUser {
   applicationRejectionReason?: string;
   businessName?: string;
   gstNumber?: string;
+  gstFormatValid?: boolean;
+  checkDigitValid?: boolean | null;
   businessAddress?: string;
   warehouseAddress?: AdminWarehouseAddress;
   documents: {

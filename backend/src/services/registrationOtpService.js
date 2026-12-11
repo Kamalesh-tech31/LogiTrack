@@ -6,6 +6,7 @@ const nodemailer = require("nodemailer");
 
 
 const RegistrationOtp = require("../models/RegistrationOtp");
+const { normalizeGstin, validateGstinFormat } = require("../utils/gstin");
 
 const OTP_EXPIRY_MINUTES = Number(process.env.REGISTRATION_OTP_EXPIRY_MINUTES || 5);
 const OTP_RESEND_COOLDOWN_SECONDS = Number(
@@ -43,7 +44,10 @@ function getRegistrationTokenSecret() {
   return secret;
 }
 
-const { buildRegistrationOtpEmail } = require("../utils/emailTemplate");
+const {
+  buildRegistrationOtpEmail,
+  resolveMailFrom,
+} = require("../utils/emailTemplate");
 
 function buildOtpEmailHtml(otp, expiryMinutes) {
   return buildRegistrationOtpEmail(otp, expiryMinutes);
@@ -110,7 +114,7 @@ async function upsertOtpDocument(email) {
         registrationTokenHash: null,
       },
     },
-    { new: true, upsert: true, runValidators: true },
+    { returnDocument: "after", upsert: true, runValidators: true },
   );
 
   console.log("Sending OTP to:", normalizedEmail);
@@ -127,7 +131,7 @@ async function upsertOtpDocument(email) {
     });
 
     const result = await transporter.sendMail({
-      from: "LogiTrack <logitrack862@gmail.com>",
+      from: resolveMailFrom(),
       to: normalizedEmail,
       subject: "Your LogiTrack verification code",
       html: buildOtpEmailHtml(otp, OTP_EXPIRY_MINUTES),
@@ -227,6 +231,7 @@ async function completeRegistration({
   confirmPassword,
   role,
   businessName,
+  gstNumber,
   businessAddress,
   warehouseAddress,
   defaultAddress,
@@ -281,6 +286,17 @@ async function completeRegistration({
     }
   }
 
+  let normalizedGstNumber = gstNumber ? normalizeGstin(gstNumber) : "";
+  if (role === "Business Owner") {
+    const gstCheck = validateGstinFormat(gstNumber);
+    if (!gstCheck.valid) {
+      const error = new Error(gstCheck.error);
+      error.statusCode = 400;
+      throw error;
+    }
+    normalizedGstNumber = gstCheck.normalized;
+  }
+
   const record = await RegistrationOtp.findOne({ email: normalizedEmail });
   if (!record || !record.verified || record.usedAt) {
     const error = new Error("Email verification is incomplete or expired");
@@ -320,6 +336,7 @@ async function completeRegistration({
     password: hashedPassword,
     role,
     businessName: businessName || (warehouseAddress?.businessName || ""),
+    gstNumber: normalizedGstNumber,
     businessAddress: businessAddress || (warehouseAddress?.fullAddress || ""),
     warehouseAddress: warehouseAddress || undefined,
     defaultAddress: defaultAddress || undefined,

@@ -48,26 +48,48 @@ export default function ApprovedUserCard({ user }: { user: AdminUser }) {
   }
 
   return (
-    <div className="bg-[#1A1B1E] border border-[#2A2B30] rounded-3xl p-7 hover:border-green-800/40 transition-all duration-300 shadow-xl">
+    <div className="min-w-0 bg-[#1A1B1E] border border-[#2A2B30] rounded-3xl p-6 sm:p-7 hover:border-green-800/40 transition-all duration-300 shadow-xl">
       {/* User Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-[#2A2B30]">
-        <div>
-          <div className="flex items-center gap-3">
-            <h3 className="text-2xl font-bold text-[#F4F4F5]">{user.fullName}</h3>
-            <span className="inline-flex items-center px-3 py-1 rounded-xl bg-[#F97316]/15 border border-[#F97316]/30 text-[#FDBA74] text-xs font-semibold">
+      <div className="flex flex-col md:flex-row md:items-start justify-between gap-4 pb-6 border-b border-[#2A2B30] min-w-0">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-3 min-w-0">
+            <h3 className="text-2xl font-bold text-[#F4F4F5] break-words min-w-0">
+              {user.fullName}
+            </h3>
+            <span className="shrink-0 inline-flex items-center px-3 py-1 rounded-xl bg-[#F97316]/15 border border-[#F97316]/30 text-[#FDBA74] text-xs font-semibold">
               {user.role}
             </span>
           </div>
-          <p className="text-[#A1A1AA] text-sm mt-1">{user.email}</p>
-          {user.businessName && (
-            <p className="text-[#A1A1AA] text-xs mt-1">
-              Business: <span className="text-[#F4F4F5]">{user.businessName}</span>
-              {user.gstNumber && ` | GST: ${user.gstNumber}`}
-            </p>
+          <p className="text-[#A1A1AA] text-sm mt-1 break-words">{user.email}</p>
+          {(user.businessName || user.role === "Business Owner" || user.gstNumber) && (
+            <div className="flex flex-wrap items-center gap-2 mt-2.5 min-w-0">
+              {user.businessName && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#111214] border border-[#2A2B30] text-xs text-[#A1A1AA] max-w-full min-w-0">
+                  <span className="shrink-0">Business:</span>
+                  <span
+                    className="text-[#F4F4F5] font-medium truncate"
+                    title={user.businessName}
+                  >
+                    {user.businessName}
+                  </span>
+                </span>
+              )}
+              {(user.role === "Business Owner" || user.gstNumber) && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#111214] border border-[#2A2B30] text-xs text-[#A1A1AA] max-w-full min-w-0">
+                  <span className="shrink-0">GSTIN:</span>
+                  <span
+                    className="text-[#FDBA74] font-mono font-semibold break-words min-w-0"
+                    title={user.gstNumber || "Not provided"}
+                  >
+                    {user.gstNumber || "Not provided"}
+                  </span>
+                </span>
+              )}
+            </div>
           )}
         </div>
 
-        <div>
+        <div className="shrink-0">
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-green-500/10 border border-green-500/30 text-green-400 text-xs font-medium">
             <CheckCircle2 size={14} />
             Verified & Approved
@@ -90,12 +112,17 @@ export default function ApprovedUserCard({ user }: { user: AdminUser }) {
             {uploadedDocsList.map(({ key, title, doc }) => (
               <div
                 key={key}
-                className="bg-[#111214] border border-[#2A2B30] rounded-2xl p-4 flex flex-col justify-between"
+                className="min-w-0 bg-[#111214] border border-[#2A2B30] rounded-2xl p-4 flex flex-col justify-between"
               >
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <h5 className="font-semibold text-[#F4F4F5] text-xs">{title}</h5>
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-green-400 bg-green-500/10 border border-green-500/20 px-2 py-0.5 rounded-lg">
+                <div className="min-w-0">
+                  <div className="flex items-center justify-between gap-2 mb-2 min-w-0">
+                    <h5
+                      className="font-semibold text-[#F4F4F5] text-xs truncate"
+                      title={title}
+                    >
+                      {title}
+                    </h5>
+                    <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-medium text-green-400 bg-green-500/10 border border-green-500/20 px-2 py-0.5 rounded-lg">
                       <CheckCircle2 size={11} />
                       Verified
                     </span>

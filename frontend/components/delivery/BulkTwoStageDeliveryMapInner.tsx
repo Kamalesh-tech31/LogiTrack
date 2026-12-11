@@ -11,6 +11,7 @@ import {
 } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { formatOrderCode } from "@/lib/orderCode";
 
 export interface BulkMapStop {
   id: string;
@@ -430,7 +431,7 @@ export default function BulkTwoStageDeliveryMapInner({
             )}
           >
             <Popup>
-              <div className="text-xs p-1">
+              <div className="text-xs p-1 max-w-[220px] break-words">
                 <div className="flex items-center gap-1 font-bold">
                   <span
                     className={
@@ -444,8 +445,11 @@ export default function BulkTwoStageDeliveryMapInner({
                     📍 Stop #{idx + 1}: {stop.customer}
                   </span>
                 </div>
-                <div className="text-[11px] text-gray-500 mt-0.5 font-mono">
-                  Order #{stop.orderId || stop.id.slice(-4)}
+                <div
+                  title={stop.orderId || stop.id}
+                  className="text-[11px] text-gray-500 mt-0.5 font-mono"
+                >
+                  Order {formatOrderCode(stop.orderId, stop.id)}
                 </div>
                 {stop.address && (
                   <p className="text-gray-700 mt-1">{stop.address}</p>

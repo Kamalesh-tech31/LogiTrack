@@ -1,5 +1,6 @@
 import { useRouter } from "next/navigation";
 import { clearCart } from "@/lib/cart";
+import { clearSession } from "@/lib/session";
 
 export const useLogout = () => {
   const router = useRouter();
@@ -7,11 +8,7 @@ export const useLogout = () => {
   const logout = () => {
     // Clear customer cart and authentication state
     clearCart();
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
-    localStorage.removeItem("userId");
-    localStorage.removeItem("role");
-    localStorage.removeItem("userName");
+    clearSession();
 
     // Redirect to login
     router.push("/login");

@@ -22,6 +22,7 @@ import {
   NearbyOrderCandidate,
   NearbyOrdersResponse,
 } from "@/lib/api";
+import { formatOrderCode } from "@/lib/orderCode";
 import toast from "react-hot-toast";
 
 interface NearbyBulkModalProps {
@@ -161,18 +162,21 @@ export default function NearbyBulkModal({
         </button>
 
         {/* Header */}
-        <div className="flex items-start gap-3.5 pr-8">
+        <div className="flex items-start gap-3.5 pr-8 min-w-0">
           <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F97316]/10 border border-[#F97316]/30 text-[#F97316] shrink-0">
             <Layers className="h-6 w-6" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-mono font-bold tracking-widest text-[#F97316] uppercase bg-[#F97316]/10 border border-[#F97316]/20 px-2 py-0.5 rounded-md">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="shrink-0 text-[10px] font-mono font-bold tracking-widest text-[#F97316] uppercase bg-[#F97316]/10 border border-[#F97316]/20 px-2 py-0.5 rounded-md">
                 Optional Extension
               </span>
-              {primaryOrderDisplayId && (
-                <span className="text-xs font-mono text-[#A1A1AA]">
-                  Anchor: {primaryOrderDisplayId}
+              {(primaryOrderDisplayId || primaryOrderId) && (
+                <span
+                  title={primaryOrderDisplayId || primaryOrderId}
+                  className="text-xs font-mono text-[#A1A1AA] shrink-0"
+                >
+                  Anchor: {formatOrderCode(primaryOrderDisplayId, primaryOrderId)}
                 </span>
               )}
             </div>
@@ -228,7 +232,7 @@ export default function NearbyBulkModal({
           <>
             {/* Radius Group Filter Tabs */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#2A2B30] pb-3">
-              <div className="flex items-center gap-1.5 bg-[#111214] p-1 rounded-xl border border-[#2A2B30]">
+              <div className="flex flex-wrap items-center gap-2 bg-[#111214] p-1 rounded-xl border border-[#2A2B30]">
                 <button
                   type="button"
                   onClick={() => setActiveTab("all")}
@@ -323,17 +327,23 @@ export default function NearbyBulkModal({
 
                     {/* Order Details */}
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-white font-mono">
-                            #{cand.orderId || cand.id.slice(-4)}
+                      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          <span
+                            title={cand.orderId || cand.id}
+                            className="shrink-0 text-xs font-bold text-white font-mono"
+                          >
+                            {formatOrderCode(cand.orderId, cand.id)}
                           </span>
-                          <span className="text-xs font-semibold text-[#FDBA74]">
+                          <span
+                            title={cand.customer}
+                            className="min-w-0 truncate text-xs font-semibold text-[#FDBA74]"
+                          >
                             {cand.customer}
                           </span>
                         </div>
 
-                        <span className="text-xs font-mono font-bold text-[#F97316] bg-[#1A1B1E] px-2 py-0.5 rounded-md border border-[#2A2B30]">
+                        <span className="shrink-0 text-xs font-mono font-bold text-[#F97316] bg-[#1A1B1E] px-2 py-0.5 rounded-md border border-[#2A2B30]">
                           {cand.distanceKm} km away
                         </span>
                       </div>
@@ -341,19 +351,31 @@ export default function NearbyBulkModal({
                       {/* Same Warehouse Badge */}
                       {cand.isSameWarehouse && (
                         <div className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-bold text-amber-400 bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded-md">
-                          <Flame className="h-3 w-3" />
+                          <Flame className="h-3 w-3 shrink-0" />
                           <span>Same Pickup Warehouse (High Efficiency)</span>
                         </div>
                       )}
 
-                      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[#A1A1AA]">
-                        <div className="flex items-center gap-1 truncate">
+                      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[#A1A1AA] min-w-0">
+                        <div className="flex items-center gap-1 min-w-0 max-w-full">
                           <Store className="h-3 w-3 text-[#A1A1AA] shrink-0" />
-                          <span className="truncate">{cand.shopName}</span>
+                          <span
+                            title={cand.shopName}
+                            className="min-w-0 truncate"
+                          >
+                            {cand.shopName}
+                          </span>
                         </div>
-                        <div className="flex items-center gap-1 truncate">
+                        <div className="flex items-center gap-1 min-w-0 max-w-full">
                           <MapPin className="h-3 w-3 text-[#F97316] shrink-0" />
-                          <span className="truncate">
+                          <span
+                            title={
+                              cand.deliveryAddress?.area ||
+                              cand.deliveryAddress?.city ||
+                              "Customer Location"
+                            }
+                            className="min-w-0 truncate"
+                          >
                             {cand.deliveryAddress?.area ||
                               cand.deliveryAddress?.city ||
                               "Customer Location"}

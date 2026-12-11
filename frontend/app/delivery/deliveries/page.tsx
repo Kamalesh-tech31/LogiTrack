@@ -4,12 +4,7 @@ import { useEffect, useState, useMemo } from "react";
 import toast from "react-hot-toast";
 import {
   Package,
-  Truck,
-  Check,
-  AlertCircle,
-  ShieldCheck,
   RefreshCw,
-  Layers,
 } from "lucide-react";
 
 import type { DeliveryRecord } from "@/components/delivery/deliveryData";
@@ -18,8 +13,6 @@ import {
   claimDelivery,
   requestDeliveryOtp,
   verifyCustomerDeliveryOtp,
-  acceptDelivery,
-  addOrderToBatch,
   updateDeliveryStatus,
   reachedPickupWarehouse,
   reachedCustomerLocation,
@@ -80,22 +73,32 @@ export default function DeliveriesPage() {
     return false;
   };
 
+  const terminalDeliveryStatuses = new Set([
+    "delivered",
+    "completed",
+    "cancelled",
+    "failed",
+    "failed-attempt",
+    "failed attempt",
+    "returned",
+  ]);
+  const isTerminalDelivery = (status?: string | null) =>
+    terminalDeliveryStatuses.has((status || "").toLowerCase());
+
   // Split into Available (unassigned) vs My Deliveries (assigned to current agent)
   const availableDeliveries = deliveries.filter(
     (d) =>
       (d.isClaimable || (!d.agent && !d.raw?.assignedAgent && !d.isClaimed)) &&
       !d.isMyDelivery &&
       !isAssignedToCurrentUser(d) &&
-      d.status !== "delivered" &&
-      d.status !== "completed",
+      !isTerminalDelivery(d.status),
   );
 
   const myDeliveries = deliveries.filter(
     (d) =>
       (d.isMyDelivery || isAssignedToCurrentUser(d)) &&
       !d.isClaimable &&
-      d.status !== "delivered" &&
-      d.status !== "completed",
+      !isTerminalDelivery(d.status),
   );
 
   // Group myDeliveries into Bulk Batches (multiple orders with same batchId) vs Individual Deliveries
@@ -221,25 +224,6 @@ export default function DeliveriesPage() {
     }
   };
 
-  const handleAccept = async (id: string) => {
-    try {
-      const response: any = await acceptDelivery(id);
-      if (response?.batchable) {
-        if (window.confirm(response.message || "Order is nearby. Add to batch?")) {
-          const batchRes = await addOrderToBatch(id);
-          toast.success(batchRes.message || "Added to batch!");
-          await loadDeliveries();
-        }
-        return;
-      }
-      toast.success("Delivery accepted! Status updated to Shipped.");
-      await loadDeliveries();
-    } catch (err: any) {
-      toast.error(err?.message || "Unable to accept delivery.");
-      throw err;
-    }
-  };
-
   const handleStatusUpdate = async (
     id: string,
     status: string,
@@ -260,10 +244,10 @@ export default function DeliveriesPage() {
   };
 
   return (
-    <div className="space-y-8 max-w-7xl mx-auto">
+    <div className="space-y-8 max-w-7xl mx-auto min-w-0">
       {/* Header & Section Switcher */}
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-        <div>
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 min-w-0">
+        <div className="min-w-0">
           <p className="text-[11px] uppercase tracking-[0.25em] text-[#A1A1AA] font-mono">
             Logistics Pipeline
           </p>
@@ -275,18 +259,18 @@ export default function DeliveriesPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
           <button
             type="button"
             onClick={() => void loadDeliveries()}
             title="Refresh Deliveries"
-            className="p-2.5 rounded-2xl bg-[#1A1B1E] border border-[#2A2B30] text-[#A1A1AA] hover:text-[#F97316] hover:border-[#F97316]/40 transition cursor-pointer"
+            className="shrink-0 p-2.5 rounded-2xl bg-[#1A1B1E] border border-[#2A2B30] text-[#A1A1AA] hover:text-[#F97316] hover:border-[#F97316]/40 transition cursor-pointer"
           >
             <RefreshCw size={16} />
           </button>
 
           {/* Tab Filter Pills */}
-          <div className="flex items-center bg-[#1A1B1E] border border-[#2A2B30] rounded-2xl p-1">
+          <div className="flex flex-wrap items-center bg-[#1A1B1E] border border-[#2A2B30] rounded-2xl p-1 gap-1">
             <button
               type="button"
               onClick={() => setActiveTab("my")}
@@ -329,7 +313,7 @@ export default function DeliveriesPage() {
           <p className="text-sm font-medium text-white">Loading delivery telemetry...</p>
         </div>
       ) : error ? (
-        <div className="rounded-3xl border border-red-500/30 bg-red-500/10 p-6 text-red-300">
+        <div className="rounded-3xl border border-red-500/30 bg-red-500/10 p-6 text-red-300 min-w-0 break-words">
           {error}
         </div>
       ) : activeTab === "my" ? (
@@ -363,7 +347,7 @@ export default function DeliveriesPage() {
 
             {/* Render Individual Orders */}
             {individualDeliveries.length > 0 && (
-              <div className="grid gap-6 md:grid-cols-2">
+              <div className="grid gap-6 md:grid-cols-2 min-w-0">
                 {individualDeliveries.map((delivery) => (
                   <DeliveryCard
                     key={delivery.id}
@@ -388,7 +372,9 @@ export default function DeliveriesPage() {
                     priority={delivery.priority || "Standard"}
                     contact={delivery.contact}
                     location={delivery.city || delivery.address}
-                    lastUpdated={delivery.lastUpdated || "Live"}
+                    lastUpdated={delivery.lastUpdated}
+                    agentLocation={delivery.agentLocation}
+                    isClaimed={delivery.isClaimed}
                     customerVerified={delivery.customerVerified}
                     hasActiveOtp={delivery.hasActiveOtp}
                     sequenceOrder={delivery.sequenceOrder || delivery.raw?.sequenceOrder}
@@ -400,7 +386,6 @@ export default function DeliveriesPage() {
                     onReachedCustomer={handleReachedCustomer}
                     onRequestOtp={handleRequestOtp}
                     onVerifyOtp={handleVerifyOtp}
-                    onAccept={handleAccept}
                     onStatusUpdate={handleStatusUpdate}
                   />
                 ))}
@@ -421,7 +406,7 @@ export default function DeliveriesPage() {
           </p>
         </div>
       ) : (
-        <div className="grid gap-6 md:grid-cols-2">
+        <div className="grid gap-6 md:grid-cols-2 min-w-0">
           {availableDeliveries.map((delivery) => (
             <DeliveryCard
               key={delivery.id}
@@ -446,7 +431,9 @@ export default function DeliveriesPage() {
               priority={delivery.priority || "Standard"}
               contact={delivery.contact}
               location={delivery.city || delivery.address}
-              lastUpdated={delivery.lastUpdated || "Live"}
+              lastUpdated={delivery.lastUpdated}
+              agentLocation={delivery.agentLocation}
+              isClaimed={delivery.isClaimed}
               customerVerified={delivery.customerVerified}
               hasActiveOtp={delivery.hasActiveOtp}
               sequenceOrder={delivery.sequenceOrder || delivery.raw?.sequenceOrder}
@@ -458,7 +445,6 @@ export default function DeliveriesPage() {
               onReachedCustomer={handleReachedCustomer}
               onRequestOtp={handleRequestOtp}
               onVerifyOtp={handleVerifyOtp}
-              onAccept={handleAccept}
               onStatusUpdate={handleStatusUpdate}
             />
           ))}

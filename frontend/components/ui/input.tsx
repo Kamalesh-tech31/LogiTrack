@@ -2,7 +2,7 @@ import type React from "react";
 
 interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   type?: string;
-  placeholder: string;
+  placeholder?: string;
   className?: string;
 }
 

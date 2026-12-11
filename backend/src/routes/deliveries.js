@@ -8,7 +8,6 @@ const {
   checkAgentAvailability,
   addOrderToBatch,
   getAllDeliveries,
-  getActiveDeliveries,
   getHistoryDeliveries,
   getDashboard,
   getEarnings,

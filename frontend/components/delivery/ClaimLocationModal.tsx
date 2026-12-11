@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { MapLocationPicker } from "./MapLocationPicker";
+import { formatOrderCode } from "@/lib/orderCode";
 
 interface ClaimLocationModalProps {
   isOpen: boolean;
@@ -236,19 +237,22 @@ export default function ClaimLocationModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="w-full max-w-lg bg-[#18191C] border border-[#2A2B30] rounded-3xl p-6 shadow-2xl space-y-5 text-[#F4F4F5]">
+      <div className="w-full max-w-lg min-w-0 bg-[#18191C] border border-[#2A2B30] rounded-3xl p-6 shadow-2xl space-y-5 text-[#F4F4F5]">
         {/* Modal Header */}
-        <div className="flex items-center justify-between border-b border-[#2A2B30] pb-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-[#F97316]/10 border border-[#F97316]/30 flex items-center justify-center text-[#F97316]">
+        <div className="flex items-center justify-between gap-3 min-w-0 border-b border-[#2A2B30] pb-4">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <div className="w-10 h-10 shrink-0 rounded-2xl bg-[#F97316]/10 border border-[#F97316]/30 flex items-center justify-center text-[#F97316]">
               <Navigation size={20} />
             </div>
-            <div>
+            <div className="min-w-0 flex-1">
               <h3 className="text-base font-bold text-white font-display">
                 Select Starting Location
               </h3>
-              <p className="text-xs text-[#A1A1AA]">
-                Claiming Order {orderDisplayId || orderId}
+              <p
+                title={orderDisplayId || orderId}
+                className="text-xs text-[#A1A1AA] truncate"
+              >
+                Claiming Order {formatOrderCode(orderDisplayId, orderId)}
               </p>
             </div>
           </div>
@@ -256,7 +260,7 @@ export default function ClaimLocationModal({
             type="button"
             onClick={onClose}
             disabled={isSubmitting}
-            className="w-8 h-8 rounded-xl bg-[#111214] border border-[#2A2B30] flex items-center justify-center text-[#A1A1AA] hover:text-white transition cursor-pointer"
+            className="w-8 h-8 shrink-0 rounded-xl bg-[#111214] border border-[#2A2B30] flex items-center justify-center text-[#A1A1AA] hover:text-white transition cursor-pointer"
           >
             <X size={16} />
           </button>
@@ -270,7 +274,7 @@ export default function ClaimLocationModal({
               setSelectedOption("gps");
               if (!coords.latitude || coords.source !== "GPS") handleAcquireGps();
             }}
-            className={`flex flex-col items-center gap-1.5 py-2.5 px-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
+            className={`min-w-0 text-center flex flex-col items-center gap-1.5 py-2.5 px-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
               selectedOption === "gps"
                 ? "bg-[#F97316] text-white shadow-[0_0_12px_rgba(249,115,22,0.3)]"
                 : "text-[#A1A1AA] hover:text-white"
@@ -291,7 +295,7 @@ export default function ClaimLocationModal({
                 setCoords({ latitude: initLat, longitude: initLng, source: "Map" });
               }
             }}
-            className={`flex flex-col items-center gap-1.5 py-2.5 px-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
+            className={`min-w-0 text-center flex flex-col items-center gap-1.5 py-2.5 px-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
               selectedOption === "map"
                 ? "bg-[#F97316] text-white shadow-[0_0_12px_rgba(249,115,22,0.3)]"
                 : "text-[#A1A1AA] hover:text-white"
@@ -304,7 +308,7 @@ export default function ClaimLocationModal({
           <button
             type="button"
             onClick={() => setSelectedOption("manual")}
-            className={`flex flex-col items-center gap-1.5 py-2.5 px-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
+            className={`min-w-0 text-center flex flex-col items-center gap-1.5 py-2.5 px-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
               selectedOption === "manual"
                 ? "bg-[#F97316] text-white shadow-[0_0_12px_rgba(249,115,22,0.3)]"
                 : "text-[#A1A1AA] hover:text-white"
@@ -319,7 +323,7 @@ export default function ClaimLocationModal({
         <div className="p-4 bg-[#111214] border border-[#2A2B30] rounded-2xl space-y-3">
           {selectedOption === "gps" && (
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-medium text-[#A1A1AA]">
                   Device Geolocation
                 </span>
@@ -327,7 +331,7 @@ export default function ClaimLocationModal({
                   type="button"
                   onClick={handleAcquireGps}
                   disabled={isAcquiringGps}
-                  className="text-xs font-semibold text-[#FDBA74] hover:text-[#F97316] transition flex items-center gap-1 cursor-pointer"
+                  className="text-xs font-semibold text-[#FDBA74] hover:text-[#F97316] transition flex items-center gap-1 cursor-pointer shrink-0"
                 >
                   {isAcquiringGps ? (
                     <>
@@ -342,7 +346,7 @@ export default function ClaimLocationModal({
                   )}
                 </button>
               </div>
-              <p className="text-[11px] text-[#A1A1AA] leading-relaxed">
+              <p className="text-[11px] text-[#A1A1AA] leading-relaxed break-words">
                 Uses your device browser sensor to accurately track your initial pickup route to the merchant warehouse.
               </p>
             </div>
@@ -350,11 +354,11 @@ export default function ClaimLocationModal({
 
           {selectedOption === "map" && (
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-medium text-[#A1A1AA]">
                   Interactive Location Selector
                 </span>
-                <span className="text-[10px] font-mono text-[#FDBA74]">
+                <span className="text-[10px] font-mono text-[#FDBA74] break-words">
                   {coords.latitude && coords.longitude
                     ? `${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)}`
                     : "Click map to set"}
@@ -399,8 +403,8 @@ export default function ClaimLocationModal({
                   />
                 </div>
               </div>
-              <div className="flex justify-between items-center pt-1">
-                <div className="flex gap-2">
+              <div className="flex flex-wrap justify-between items-center gap-2 pt-1">
+                <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => {
@@ -422,7 +426,7 @@ export default function ClaimLocationModal({
                 <button
                   type="button"
                   onClick={handleApplyManual}
-                  className="px-3 py-1.5 rounded-xl bg-[#2A2B30] hover:bg-[#3F3F46] text-xs font-semibold text-white transition cursor-pointer"
+                  className="px-3 py-1.5 rounded-xl bg-[#2A2B30] hover:bg-[#3F3F46] text-xs font-semibold text-white transition cursor-pointer shrink-0"
                 >
                   Set Coordinates
                 </button>
@@ -433,35 +437,35 @@ export default function ClaimLocationModal({
 
         {/* Selected Coordinate Verification Banner */}
         {coords.latitude != null && coords.longitude != null ? (
-          <div className="p-3.5 bg-emerald-500/10 border border-emerald-500/30 rounded-2xl flex items-start gap-3">
+          <div className="p-3.5 bg-emerald-500/10 border border-emerald-500/30 rounded-2xl flex items-start gap-3 min-w-0">
             <CheckCircle2 size={18} className="text-emerald-400 shrink-0 mt-0.5" />
-            <div className="text-xs space-y-1">
-              <p className="font-bold text-white flex items-center gap-2">
+            <div className="text-xs space-y-1 min-w-0 flex-1">
+              <p className="font-bold text-white flex flex-wrap items-center gap-2">
                 <span>Selected Location Verified</span>
                 <span className="px-2 py-0.5 text-[10px] font-mono rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                   Source: {coords.source}
                 </span>
               </p>
-              <p className="font-mono text-emerald-300 text-[11px]">
+              <p className="font-mono text-emerald-300 text-[11px] break-words">
                 Lat: {coords.latitude.toFixed(5)} | Lng: {coords.longitude.toFixed(5)}
                 {coords.accuracy ? ` (±${Math.round(coords.accuracy)}m)` : ""}
               </p>
             </div>
           </div>
         ) : (
-          <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-2xl flex items-center gap-2.5 text-amber-300 text-xs">
+          <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-2xl flex items-center gap-2.5 text-amber-300 text-xs min-w-0">
             <AlertCircle size={16} className="shrink-0" />
-            <span>Please acquire GPS or set coordinates to proceed with claim.</span>
+            <span className="min-w-0 break-words">Please acquire GPS or set coordinates to proceed with claim.</span>
           </div>
         )}
 
         {/* Actions */}
-        <div className="flex gap-3 pt-2">
+        <div className="flex flex-wrap gap-3 pt-2">
           <button
             type="button"
             onClick={onClose}
             disabled={isSubmitting}
-            className="flex-1 py-3 px-4 rounded-2xl bg-[#111214] hover:bg-[#2A2B30] text-xs font-bold text-[#A1A1AA] hover:text-white transition border border-[#2A2B30] cursor-pointer"
+            className="flex-1 min-w-0 py-3 px-4 rounded-2xl bg-[#111214] hover:bg-[#2A2B30] text-xs font-bold text-[#A1A1AA] hover:text-white transition border border-[#2A2B30] cursor-pointer"
           >
             Cancel
           </button>
@@ -471,16 +475,16 @@ export default function ClaimLocationModal({
             disabled={
               isSubmitting || coords.latitude == null || coords.longitude == null
             }
-            className="flex-2 py-3 px-4 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] text-xs font-bold text-white transition shadow-[0_0_16px_rgba(249,115,22,0.4)] disabled:opacity-40 disabled:pointer-events-none cursor-pointer flex items-center justify-center gap-2"
+            className="flex-2 min-w-0 py-3 px-4 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] text-xs font-bold text-white transition shadow-[0_0_16px_rgba(249,115,22,0.4)] disabled:opacity-40 disabled:pointer-events-none cursor-pointer flex items-center justify-center gap-2 text-center"
           >
             {isSubmitting ? (
               <>
-                <Loader2 size={14} className="animate-spin" />
+                <Loader2 size={14} className="animate-spin shrink-0" />
                 <span>Assigning & Activating Route...</span>
               </>
             ) : (
               <>
-                <MapPin size={14} />
+                <MapPin size={14} className="shrink-0" />
                 <span>Confirm Location & Claim Order</span>
               </>
             )}

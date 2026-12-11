@@ -6,18 +6,19 @@ import Link from "next/link";
 import { ShoppingCart, Clock, CheckCircle2, Copy, Check, Package, ArrowRight } from "lucide-react";
 import { fetchOrders, fetchProducts, fetchCurrentUser } from "@/lib/api";
 import { HomeAddressPrompt } from "@/components/customer/home-address-prompt";
+import { formatOrderCode } from "@/lib/orderCode";
 
-function formatDisplayId(rawId: string | null | undefined) {
-  if (!rawId) return "--";
-  if (rawId.startsWith("ORD-")) {
-    const parts = rawId.split("-");
-    const last = parts[parts.length - 1];
-    return `#${last.slice(-4)}`;
-  }
-  if (rawId.length > 8) {
-    return `#${rawId.slice(-4).toUpperCase()}`;
-  }
-  return `#${rawId}`;
+function formatCancelledAt(value?: string | null): string | null {
+  if (!value) return null;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 export default function CustomerDashboard() {
@@ -62,12 +63,24 @@ export default function CustomerDashboard() {
   const safeProducts = Array.isArray(products) ? products : [];
 
   const stats = useMemo(() => {
-    const totalOrders = safeOrders.length;
-    const deliveredOrders = safeOrders.filter(
-      (order) => (order.status ?? "").toLowerCase() === "delivered" || (order.status ?? "").toLowerCase() === "completed",
+    const excludedTotalStatuses = ["cancelled", "failed", "returned"];
+    const activeStatuses = [
+      "pending",
+      "processing",
+      "assigned",
+      "shipped",
+      "out-for-delivery",
+    ];
+    const totalOrders = safeOrders.filter(
+      (order) =>
+        !excludedTotalStatuses.includes((order.status ?? "").toLowerCase()),
     ).length;
-    const pendingOrders = safeOrders.filter(
-      (order) => (order.status ?? "").toLowerCase() !== "delivered" && (order.status ?? "").toLowerCase() !== "completed",
+    const deliveredOrders = safeOrders.filter((order) => {
+      const status = (order.status ?? "").toLowerCase();
+      return status === "delivered" || status === "completed";
+    }).length;
+    const pendingOrders = safeOrders.filter((order) =>
+      activeStatuses.includes((order.status ?? "").toLowerCase()),
     ).length;
 
     return [
@@ -75,7 +88,7 @@ export default function CustomerDashboard() {
         label: "Total Orders",
         value: totalOrders,
         icon: ShoppingCart,
-        description: "All orders placed from your account",
+        description: "Active and fulfilled orders from your account",
         accent: "text-[#F97316]",
       },
       {
@@ -116,16 +129,16 @@ export default function CustomerDashboard() {
   }, [safeOrders]);
 
   return (
-    <div className="space-y-8 max-w-7xl mx-auto">
+    <div className="space-y-8 max-w-7xl mx-auto min-w-0">
       {/* Customer-Friendly Header */}
-      <div>
+      <div className="min-w-0">
         <p className="text-[11px] font-mono font-semibold uppercase tracking-[0.25em] text-[#A1A1AA]">
           Account Overview
         </p>
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-white font-display tracking-tight mt-1">
+        <h1 className="text-2xl sm:text-3xl font-extrabold text-white font-display tracking-tight mt-1 break-words">
           Customer Dashboard
         </h1>
-        <p className="text-xs sm:text-sm text-[#A1A1AA] mt-1 max-w-2xl leading-relaxed">
+        <p className="text-xs sm:text-sm text-[#A1A1AA] mt-1 max-w-2xl leading-relaxed break-words">
           Browse new products, check recent orders, and track your deliveries in real time.
         </p>
       </div>
@@ -171,19 +184,19 @@ export default function CustomerDashboard() {
       </div>
 
       {/* Featured Products Section */}
-      <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
+      <section className="space-y-4 min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
             <h2 className="text-lg font-bold text-white font-display">
               Featured Products
             </h2>
-            <p className="text-xs text-[#A1A1AA] mt-0.5">
-              Popular items available for immediate dispatch
+            <p className="text-xs text-[#A1A1AA] mt-0.5 break-words">
+              Latest items available for immediate dispatch
             </p>
           </div>
           <Link
             href="/customer/products"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#F97316] hover:text-[#EA580C] transition group"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#F97316] hover:text-[#EA580C] transition group shrink-0"
           >
             <span>Browse Catalog</span>
             <ArrowRight size={13} className="group-hover:translate-x-0.5 transition-transform" />
@@ -194,41 +207,48 @@ export default function CustomerDashboard() {
           {featuredProducts.map((product) => (
             <div
               key={product.id || product._id || product.name}
-              className="group rounded-3xl overflow-hidden border border-[#2A2B30] bg-[#1A1B1E] shadow-sm hover:border-[#F97316]/60 transition-all duration-300 flex flex-col justify-between"
+              className="group rounded-3xl overflow-hidden border border-[#2A2B30] bg-[#1A1B1E] shadow-sm hover:border-[#F97316]/60 transition-all duration-300 flex flex-col justify-between min-w-0"
             >
-              <div>
+              <div className="min-w-0">
                 <div className="relative aspect-square overflow-hidden bg-[#111214]">
                   <Image
                     src={
                       product.image ||
                       (Array.isArray(product.images) && product.images[0]) ||
-                      "/placeholder.png"
+                      "/placeholder.svg"
                     }
                     alt={product.name || "Product image"}
                     fill
                     className="object-cover transition-transform duration-500 group-hover:scale-105"
                   />
-                  <div className="absolute top-3 left-3">
-                    <span className="rounded-full bg-[#111214]/80 backdrop-blur-md border border-[#2A2B30] px-2.5 py-0.5 text-[10px] font-mono text-[#A1A1AA]">
+                  <div className="absolute top-3 left-3 right-3 pointer-events-none">
+                    <span
+                      title={product.category || "General"}
+                      className="inline-block max-w-[calc(100%-1.5rem)] truncate rounded-full bg-[#111214]/80 backdrop-blur-md border border-[#2A2B30] px-2.5 py-0.5 text-[10px] font-mono text-[#A1A1AA]"
+                    >
                       {product.category || "General"}
                     </span>
                   </div>
                 </div>
 
-                <div className="p-4">
-                  <h3 className="font-bold text-white text-sm font-display truncate">
+                <div className="p-4 min-w-0">
+                  <h3
+                    title={product.name || "Untitled Product"}
+                    className="font-bold text-white text-sm font-display truncate"
+                  >
                     {product.name || "Untitled Product"}
                   </h3>
-                  <p className="text-xs text-[#A1A1AA] mt-0.5">In stock & ready to ship</p>
+                  <p className="text-xs text-[#A1A1AA] mt-0.5 truncate">
+                    {typeof product.stock === "number"
+                      ? `${product.stock} in stock`
+                      : product.category || "General"}
+                  </p>
                 </div>
               </div>
 
-              <div className="p-4 pt-0 flex items-center justify-between border-t border-[#2A2B30]/50 mt-2 pt-3">
+              <div className="p-4 pt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#2A2B30]/50 mt-2">
                 <span className="text-base font-extrabold text-white font-display">
                   ₹{Number(product.price ?? 0).toLocaleString()}
-                </span>
-                <span className="rounded-full bg-[#F97316]/10 border border-[#F97316]/30 px-2.5 py-0.5 text-[10px] font-semibold text-[#FDBA74]">
-                  Popular
                 </span>
               </div>
             </div>
@@ -245,20 +265,20 @@ export default function CustomerDashboard() {
       </section>
 
       {/* Recent Orders Section */}
-      <section className="space-y-4">
-        <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-6 shadow-sm">
-          <div className="flex items-center justify-between pb-4 border-b border-[#2A2B30]/60">
-            <div>
+      <section className="space-y-4 min-w-0">
+        <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-5 sm:p-6 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-[#2A2B30]/60">
+            <div className="min-w-0">
               <h2 className="text-lg font-bold text-white font-display">
                 Recent Orders
               </h2>
-              <p className="text-xs text-[#A1A1AA] mt-0.5">
+              <p className="text-xs text-[#A1A1AA] mt-0.5 break-words">
                 Your latest order history and fulfillment statuses
               </p>
             </div>
             <Link
               href="/customer/orders"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#F97316] hover:text-[#EA580C] transition group"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#F97316] hover:text-[#EA580C] transition group shrink-0"
             >
               <span>View All Orders</span>
               <ArrowRight size={13} className="group-hover:translate-x-0.5 transition-transform" />
@@ -276,8 +296,8 @@ export default function CustomerDashboard() {
               </thead>
               <tbody className="divide-y divide-[#2A2B30]/60">
                 {recentOrders.map((order, index) => {
-                  const rawId = order.orderId || order._id || order.id;
-                  const displayId = formatDisplayId(rawId);
+                  const rawId = order.orderId || order._id || order.id || "";
+                  const displayId = formatOrderCode(order.orderId, order._id || order.id);
                   const isCopied = copiedId === rawId;
                   const amountValue =
                     typeof order.amount === "number"
@@ -287,6 +307,14 @@ export default function CustomerDashboard() {
                         : undefined;
                   const rawStatus = (order.status || "pending").toLowerCase();
                   const isDelivered = rawStatus === "delivered" || rawStatus === "completed";
+                  const isFailedOrCancelled =
+                    rawStatus === "cancelled" ||
+                    rawStatus === "failed" ||
+                    rawStatus === "returned";
+                  const isCancelled = rawStatus === "cancelled";
+                  const formattedCancelledAt = isCancelled
+                    ? formatCancelledAt(order.cancelledAt)
+                    : null;
 
                   return (
                     <tr key={rawId || String(index)} className="hover:bg-[#111214]/60 transition">
@@ -302,16 +330,48 @@ export default function CustomerDashboard() {
                         </button>
                       </td>
                       <td className="p-3">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium ${
-                            isDelivered
-                              ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
-                              : "bg-amber-500/10 text-amber-400 border border-amber-500/30"
-                          }`}
-                        >
-                          <span className={`w-1.5 h-1.5 rounded-full ${isDelivered ? "bg-emerald-400" : "bg-amber-400 animate-pulse"}`} />
-                          <span className="capitalize">{rawStatus}</span>
-                        </span>
+                        <div className="flex flex-col items-start gap-1 min-w-0">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap ${
+                              isDelivered
+                                ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
+                                : isFailedOrCancelled
+                                  ? "bg-red-500/10 text-red-400 border border-red-500/30"
+                                  : "bg-amber-500/10 text-amber-400 border border-amber-500/30"
+                            }`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                isDelivered
+                                  ? "bg-emerald-400"
+                                  : isFailedOrCancelled
+                                    ? "bg-red-400"
+                                    : "bg-amber-400 animate-pulse"
+                              }`}
+                            />
+                            <span className="capitalize">
+                              {rawStatus.replace(/-/g, " ")}
+                            </span>
+                          </span>
+                          {isCancelled &&
+                            (order.cancellationReason || formattedCancelledAt) && (
+                              <div className="text-[10px] text-[#A1A1AA] leading-snug max-w-[240px] space-y-0.5">
+                                {order.cancellationReason && (
+                                  <p
+                                    className="truncate"
+                                    title={order.cancellationReason}
+                                  >
+                                    {order.cancellationReason}
+                                  </p>
+                                )}
+                                {formattedCancelledAt && (
+                                  <p className="font-mono text-[#A1A1AA]/80 whitespace-nowrap">
+                                    {formattedCancelledAt}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                        </div>
                       </td>
                       <td className="p-3 pr-4 text-right font-extrabold text-white font-display">
                         {amountValue != null ? `₹${amountValue.toLocaleString()}` : "-"}

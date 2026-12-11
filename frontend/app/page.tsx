@@ -13,6 +13,7 @@ import {
   BarChart3,
   CheckCircle2,
   Zap,
+  
 } from "lucide-react";
 import { VehicleAnimation } from "@/components/landing/VehicleAnimation";
 
@@ -58,6 +59,8 @@ export default function LandingPage() {
           </div>
         </div>
       </header>
+
+      
 
       {/* ---------------------------------------------------- */}
       {/* 2. EXPANSIVE HERO SECTION (ZERO TEXT OVERLAP)         */}
@@ -130,36 +133,36 @@ export default function LandingPage() {
 
           <div className="mt-16 grid grid-cols-1 md:grid-cols-3 gap-8">
             {/* Role 1: Business Owner */}
-            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-8 flex flex-col justify-between hover:border-[#F97316]/60 transition-all group shadow-sm relative">
-              <div className="space-y-6">
-                <div className="flex items-center justify-between">
-                  <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#F97316]/10 border border-[#F97316]/30 text-[#F97316] group-hover:scale-105 transition-transform">
+            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-8 flex flex-col justify-between hover:border-[#F97316]/60 transition-all group shadow-sm relative min-w-0">
+              <div className="space-y-6 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#F97316]/10 border border-[#F97316]/30 text-[#F97316] group-hover:scale-105 transition-transform">
                     <Layers size={28} />
                   </div>
-                  <span className="text-[11px] font-mono font-semibold uppercase tracking-wider text-[#FDBA74] bg-[#111214] border border-[#2A2B30] px-3 py-1 rounded-full">
+                  <span className="min-w-0 max-w-full break-words text-[11px] font-mono font-semibold uppercase tracking-wider text-[#FDBA74] bg-[#111214] border border-[#2A2B30] px-3 py-1 rounded-full">
                     FLEET & REVENUE COMMAND
                   </span>
                 </div>
 
-                <div>
-                  <h3 className="text-2xl font-bold text-white">Business Owner</h3>
-                  <p className="text-sm text-[#A1A1AA] mt-2">
+                <div className="min-w-0">
+                  <h3 className="text-2xl font-bold text-white break-words">Business Owner</h3>
+                  <p className="text-sm text-[#A1A1AA] mt-2 break-words">
                     Command center for inventory forecasting, fleet assignments, and business analytics.
                   </p>
                 </div>
 
                 <ul className="space-y-3 text-sm text-[#F4F4F5]">
-                  <li className="flex items-center gap-3">
+                  <li className="flex items-center gap-3 min-w-0">
                     <CheckCircle2 size={16} className="text-[#F97316] shrink-0" />
-                    <span>Real-time inventory restock triggers</span>
+                    <span className="min-w-0 break-words">Real-time inventory restock triggers</span>
                   </li>
-                  <li className="flex items-center gap-3">
+                  <li className="flex items-center gap-3 min-w-0">
                     <CheckCircle2 size={16} className="text-[#F97316] shrink-0" />
-                    <span>30-Day revenue & sales velocity charts</span>
+                    <span className="min-w-0 break-words">30-Day revenue & sales velocity charts</span>
                   </li>
-                  <li className="flex items-center gap-3">
+                  <li className="flex items-center gap-3 min-w-0">
                     <CheckCircle2 size={16} className="text-[#F97316] shrink-0" />
-                    <span>Automated delivery driver dispatching</span>
+                    <span className="min-w-0 break-words">Automated delivery driver dispatching</span>
                   </li>
                 </ul>
               </div>
@@ -170,42 +173,42 @@ export default function LandingPage() {
                   className="flex items-center justify-center gap-2 w-full py-3.5 px-5 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] text-sm font-bold text-white transition-all shadow-[0_0_15px_rgba(249,115,22,0.25)] hover:shadow-[0_0_20px_rgba(249,115,22,0.4)] active:scale-[0.98] cursor-pointer"
                 >
                   <span>Enter Owner Portal</span>
-                  <ArrowRight size={16} />
+                  <ArrowRight size={16} className="shrink-0" />
                 </Link>
               </div>
             </div>
 
             {/* Role 2: Delivery Agent */}
-            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-8 flex flex-col justify-between hover:border-[#F97316]/60 transition-all group shadow-sm relative">
-              <div className="space-y-6">
-                <div className="flex items-center justify-between">
-                  <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#F97316]/10 border border-[#F97316]/30 text-[#F97316] group-hover:scale-105 transition-transform">
+            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-8 flex flex-col justify-between hover:border-[#F97316]/60 transition-all group shadow-sm relative min-w-0">
+              <div className="space-y-6 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#F97316]/10 border border-[#F97316]/30 text-[#F97316] group-hover:scale-105 transition-transform">
                     <Truck size={28} />
                   </div>
-                  <span className="text-[11px] font-mono font-semibold uppercase tracking-wider text-[#FDBA74] bg-[#111214] border border-[#2A2B30] px-3 py-1 rounded-full">
+                  <span className="min-w-0 max-w-full break-words text-[11px] font-mono font-semibold uppercase tracking-wider text-[#FDBA74] bg-[#111214] border border-[#2A2B30] px-3 py-1 rounded-full">
                     LIVE DISPATCH & TELEMETRY
                   </span>
                 </div>
 
-                <div>
-                  <h3 className="text-2xl font-bold text-white">Delivery Agent</h3>
-                  <p className="text-sm text-[#A1A1AA] mt-2">
+                <div className="min-w-0">
+                  <h3 className="text-2xl font-bold text-white break-words">Delivery Agent</h3>
+                  <p className="text-sm text-[#A1A1AA] mt-2 break-words">
                     High-velocity route companion with turn-by-turn tracking and instant OTP settlement.
                   </p>
                 </div>
 
                 <ul className="space-y-3 text-sm text-[#F4F4F5]">
-                  <li className="flex items-center gap-3">
+                  <li className="flex items-center gap-3 min-w-0">
                     <CheckCircle2 size={16} className="text-[#F97316] shrink-0" />
-                    <span>Live GPS location sync & routing</span>
+                    <span className="min-w-0 break-words">Live GPS location sync & routing</span>
                   </li>
-                  <li className="flex items-center gap-3">
+                  <li className="flex items-center gap-3 min-w-0">
                     <CheckCircle2 size={16} className="text-[#F97316] shrink-0" />
-                    <span>6-Digit customer OTP verification</span>
+                    <span className="min-w-0 break-words">6-Digit customer OTP verification</span>
                   </li>
-                  <li className="flex items-center gap-3">
+                  <li className="flex items-center gap-3 min-w-0">
                     <CheckCircle2 size={16} className="text-[#F97316] shrink-0" />
-                    <span>Daily earnings & performance bonuses</span>
+                    <span className="min-w-0 break-words">Daily earnings & performance bonuses</span>
                   </li>
                 </ul>
               </div>
@@ -216,42 +219,42 @@ export default function LandingPage() {
                   className="flex items-center justify-center gap-2 w-full py-3.5 px-5 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] text-sm font-bold text-white transition-all shadow-[0_0_15px_rgba(249,115,22,0.25)] hover:shadow-[0_0_20px_rgba(249,115,22,0.4)] active:scale-[0.98] cursor-pointer"
                 >
                   <span>Enter Agent Portal</span>
-                  <ArrowRight size={16} />
+                  <ArrowRight size={16} className="shrink-0" />
                 </Link>
               </div>
             </div>
 
             {/* Role 3: Customer */}
-            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-8 flex flex-col justify-between hover:border-[#F97316]/60 transition-all group shadow-sm relative">
-              <div className="space-y-6">
-                <div className="flex items-center justify-between">
-                  <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#F97316]/10 border border-[#F97316]/30 text-[#F97316] group-hover:scale-105 transition-transform">
+            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-8 flex flex-col justify-between hover:border-[#F97316]/60 transition-all group shadow-sm relative min-w-0">
+              <div className="space-y-6 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#F97316]/10 border border-[#F97316]/30 text-[#F97316] group-hover:scale-105 transition-transform">
                     <Package size={28} />
                   </div>
-                  <span className="text-[11px] font-mono font-semibold uppercase tracking-wider text-[#FDBA74] bg-[#111214] border border-[#2A2B30] px-3 py-1 rounded-full">
+                  <span className="min-w-0 max-w-full break-words text-[11px] font-mono font-semibold uppercase tracking-wider text-[#FDBA74] bg-[#111214] border border-[#2A2B30] px-3 py-1 rounded-full">
                     ORDER TRACKING & VERIFICATION
                   </span>
                 </div>
 
-                <div>
-                  <h3 className="text-2xl font-bold text-white">Customer</h3>
-                  <p className="text-sm text-[#A1A1AA] mt-2">
+                <div className="min-w-0">
+                  <h3 className="text-2xl font-bold text-white break-words">Customer</h3>
+                  <p className="text-sm text-[#A1A1AA] mt-2 break-words">
                     Transparent ordering experience with live driver tracking and secure delivery tokens.
                   </p>
                 </div>
 
                 <ul className="space-y-3 text-sm text-[#F4F4F5]">
-                  <li className="flex items-center gap-3">
+                  <li className="flex items-center gap-3 min-w-0">
                     <CheckCircle2 size={16} className="text-[#F97316] shrink-0" />
-                    <span>Interactive live delivery route map</span>
+                    <span className="min-w-0 break-words">Interactive live delivery route map</span>
                   </li>
-                  <li className="flex items-center gap-3">
+                  <li className="flex items-center gap-3 min-w-0">
                     <CheckCircle2 size={16} className="text-[#F97316] shrink-0" />
-                    <span>Automated email OTP notifications</span>
+                    <span className="min-w-0 break-words">Automated email OTP notifications</span>
                   </li>
-                  <li className="flex items-center gap-3">
+                  <li className="flex items-center gap-3 min-w-0">
                     <CheckCircle2 size={16} className="text-[#F97316] shrink-0" />
-                    <span>Instant order history & spending trends</span>
+                    <span className="min-w-0 break-words">Instant order history & spending trends</span>
                   </li>
                 </ul>
               </div>
@@ -262,7 +265,7 @@ export default function LandingPage() {
                   className="flex items-center justify-center gap-2 w-full py-3.5 px-5 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] text-sm font-bold text-white transition-all shadow-[0_0_15px_rgba(249,115,22,0.25)] hover:shadow-[0_0_20px_rgba(249,115,22,0.4)] active:scale-[0.98] cursor-pointer"
                 >
                   <span>Enter Customer Portal</span>
-                  <ArrowRight size={16} />
+                  <ArrowRight size={16} className="shrink-0" />
                 </Link>
               </div>
             </div>
@@ -289,68 +292,68 @@ export default function LandingPage() {
 
           <div className="mt-16 grid grid-cols-1 md:grid-cols-2 gap-8">
             {/* Feature 1: Real-Time Radar */}
-            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-8 shadow-sm hover:border-[#F97316]/50 transition-all">
+            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-8 shadow-sm hover:border-[#F97316]/50 transition-all min-w-0">
               <div className="flex items-center gap-4">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F97316]/10 text-[#F97316]">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#F97316]/10 text-[#F97316]">
                   <MapPin size={24} />
                 </div>
-                <div>
-                  <h3 className="text-xl font-bold text-white">Live Fleet GPS Telemetry</h3>
-                  <p className="text-xs font-mono text-[#A1A1AA] mt-0.5">LAT/LONG STREAMING PROTOCOL</p>
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-xl font-bold text-white break-words">Live Fleet GPS Telemetry</h3>
+                  <p className="text-xs font-mono text-[#A1A1AA] mt-0.5 break-words">LAT/LONG STREAMING PROTOCOL</p>
                 </div>
               </div>
-              <p className="mt-4 text-sm text-[#A1A1AA] leading-relaxed">
+              <p className="mt-4 text-sm text-[#A1A1AA] leading-relaxed break-words">
                 Integrated OpenStreetMap and Leaflet engine calculates precise distances, driver waypoints,
                 and dynamic ETAs in real-time with sub-second accuracy.
               </p>
             </div>
 
             {/* Feature 2: Cloudinary KYC */}
-            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-8 shadow-sm hover:border-[#F97316]/50 transition-all">
+            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-8 shadow-sm hover:border-[#F97316]/50 transition-all min-w-0">
               <div className="flex items-center gap-4">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F97316]/10 text-[#F97316]">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#F97316]/10 text-[#F97316]">
                   <FileCheck2 size={24} />
                 </div>
-                <div>
-                  <h3 className="text-xl font-bold text-white">Cloudinary KYC Verification</h3>
-                  <p className="text-xs font-mono text-[#A1A1AA] mt-0.5">SECURE DOCUMENT PIPELINE</p>
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-xl font-bold text-white break-words">Cloudinary KYC Verification</h3>
+                  <p className="text-xs font-mono text-[#A1A1AA] mt-0.5 break-words">SECURE DOCUMENT PIPELINE</p>
                 </div>
               </div>
-              <p className="mt-4 text-sm text-[#A1A1AA] leading-relaxed">
+              <p className="mt-4 text-sm text-[#A1A1AA] leading-relaxed break-words">
                 Business Owners and Delivery Agents undergo strict verification with secure cloud-stored
                 GST Certificates, Shop Licenses, and Driving Licenses before account activation.
               </p>
             </div>
 
             {/* Feature 3: OTP Protocol */}
-            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-8 shadow-sm hover:border-[#F97316]/50 transition-all">
+            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-8 shadow-sm hover:border-[#F97316]/50 transition-all min-w-0">
               <div className="flex items-center gap-4">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F97316]/10 text-[#F97316]">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#F97316]/10 text-[#F97316]">
                   <KeyRound size={24} />
                 </div>
-                <div>
-                  <h3 className="text-xl font-bold text-white">Zero-Trust OTP Handover</h3>
-                  <p className="text-xs font-mono text-[#A1A1AA] mt-0.5">CRYPTOGRAPHIC VERIFICATION</p>
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-xl font-bold text-white break-words">Zero-Trust OTP Handover</h3>
+                  <p className="text-xs font-mono text-[#A1A1AA] mt-0.5 break-words">CRYPTOGRAPHIC VERIFICATION</p>
                 </div>
               </div>
-              <p className="mt-4 text-sm text-[#A1A1AA] leading-relaxed">
+              <p className="mt-4 text-sm text-[#A1A1AA] leading-relaxed break-words">
                 Orders cannot be marked delivered without customer-side 6-digit OTP confirmation,
                 preventing false completions and eliminating delivery disputes.
               </p>
             </div>
 
             {/* Feature 4: Role Analytics */}
-            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-8 shadow-sm hover:border-[#F97316]/50 transition-all">
+            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-8 shadow-sm hover:border-[#F97316]/50 transition-all min-w-0">
               <div className="flex items-center gap-4">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F97316]/10 text-[#F97316]">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#F97316]/10 text-[#F97316]">
                   <BarChart3 size={24} />
                 </div>
-                <div>
-                  <h3 className="text-xl font-bold text-white">Interactive Recharts Analytics</h3>
-                  <p className="text-xs font-mono text-[#A1A1AA] mt-0.5">REAL-TIME BUSINESS INTELLIGENCE</p>
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-xl font-bold text-white break-words">Interactive Recharts Analytics</h3>
+                  <p className="text-xs font-mono text-[#A1A1AA] mt-0.5 break-words">REAL-TIME BUSINESS INTELLIGENCE</p>
                 </div>
               </div>
-              <p className="mt-4 text-sm text-[#A1A1AA] leading-relaxed">
+              <p className="mt-4 text-sm text-[#A1A1AA] leading-relaxed break-words">
                 Visual revenue curves, product sales distribution, inventory status indicators,
                 and performance bonus tiers rendered in high-performance vector visualizations.
               </p>
@@ -363,19 +366,19 @@ export default function LandingPage() {
       {/* 5. GLOBAL FOOTER                                      */}
       {/* ---------------------------------------------------- */}
       <footer className="border-t border-[#2A2B30] bg-[#111214] py-12 px-6 lg:px-8 text-sm text-[#A1A1AA] relative z-10">
-         <div className="mx-auto max-w-7xl flex flex-col items-center justify-center gap-6 text-center">
-          <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#1A1B1E] border border-[#2A2B30] text-[#F97316]">
+        <div className="mx-auto max-w-7xl flex flex-col sm:flex-row items-center justify-center gap-6 text-center sm:text-left">
+          <div className="flex flex-wrap items-center justify-center gap-3 min-w-0">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#1A1B1E] border border-[#2A2B30] text-[#F97316]">
               <Truck size={16} />
             </div>
             <span className="text-lg font-bold text-white">
               Logi<span className="text-[#F97316]">Track</span>
             </span>
-            <span className="text-xs text-[#A1A1AA]/60 ml-2">
-              © {new Date().getFullYear()} LogiTrack Inc. All rights reserved.
+            <span className="text-xs text-[#A1A1AA]/60 sm:ml-2 break-words">
+              © {new Date().getFullYear()} LogiTrack. All rights reserved.
             </span>
+            </div>
           </div>
-        </div>
       </footer>
     </div>
   );

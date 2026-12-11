@@ -3,7 +3,12 @@ const nodemailer = require("nodemailer");
 const {
     buildAccountApprovedEmail,
     buildAccountRejectedEmail,
+    resolveMailFrom,
 } = require("../utils/emailTemplate");
+const {
+    validateGstinFormat,
+    verifyGstinCheckDigit,
+} = require("../utils/gstin");
 
 const transporter = nodemailer.createTransport({
     host: "smtp-relay.brevo.com",
@@ -14,30 +19,71 @@ const transporter = nodemailer.createTransport({
         pass: process.env.BREVO_PASS,
     },
 });
+const MAIL_FROM = process.env.MAIL_FROM;
 
 
 
 
+
+const KYC_MANAGED_ROLES = ["Business Owner", "Delivery Agent"];
+
+function attachKycCheckMetadata(userDoc) {
+    if (!userDoc) {
+        return null;
+    }
+
+    const user =
+        typeof userDoc.toObject === "function"
+            ? userDoc.toObject()
+            : { ...userDoc };
+    delete user.password;
+
+    const hasGstNumber = Boolean(
+        user.gstNumber && String(user.gstNumber).trim()
+    );
+
+    if (user.role === "Business Owner" || hasGstNumber) {
+        if (!hasGstNumber) {
+            user.gstFormatValid = false;
+            user.checkDigitValid = null;
+        } else {
+            const formatCheck = validateGstinFormat(user.gstNumber);
+            user.gstFormatValid = formatCheck.valid;
+            user.checkDigitValid = formatCheck.valid
+                ? verifyGstinCheckDigit(user.gstNumber)
+                : false;
+        }
+    } else {
+        user.gstFormatValid = null;
+        user.checkDigitValid = null;
+    }
+
+    return user;
+}
 
 const getDashboardStats = async (req, res) => {
     try {
+        const roleFilter = { $in: KYC_MANAGED_ROLES };
+
         const totalUsers = await User.countDocuments({
-            status: "approved",
+            role: roleFilter,
             isActive: true,
         });
 
         const pendingUsers = await User.countDocuments({
-            role: { $in: ["Business Owner", "Delivery Agent"] },
+            role: roleFilter,
             status: "pending",
             isActive: true,
         });
 
         const approvedUsers = await User.countDocuments({
+            role: roleFilter,
             status: "approved",
             isActive: true,
         });
 
         const rejectedUsers = await User.countDocuments({
+            role: roleFilter,
             status: "rejected",
             isActive: true,
         });
@@ -59,13 +105,13 @@ const getDashboardStats = async (req, res) => {
 const getPendingUsers = async (req, res) => {
     try {
         const users = await User.find({
-            role: { $in: ["Business Owner", "Delivery Agent"] },
+            role: { $in: KYC_MANAGED_ROLES },
             status: "pending",
             isActive: true,
         })
             .select("-password")
         .lean();
-        res.status(200).json(users);
+        res.status(200).json(users.map(attachKycCheckMetadata));
     } catch (error) {
         console.error(error);
         res.status(500).json({
@@ -78,13 +124,14 @@ const getPendingUsers = async (req, res) => {
 const getApprovedUsers = async (req, res) => {
     try {
         const users = await User.find({
+            role: { $in: KYC_MANAGED_ROLES },
             status: "approved",
             isActive: true,
         })
             .select("-password")
         .lean();
 
-        res.status(200).json(users);
+        res.status(200).json(users.map(attachKycCheckMetadata));
     } catch (error) {
         console.error(error);
 
@@ -98,13 +145,14 @@ const getApprovedUsers = async (req, res) => {
 const getRejectedUsers = async (req, res) => {
     try {
         const users = await User.find({
+            role: { $in: KYC_MANAGED_ROLES },
             status: "rejected",
             isActive: true,
         })
             .select("-password")
         .lean();
 
-        res.status(200).json(users);
+        res.status(200).json(users.map(attachKycCheckMetadata));
     } catch (error) {
         console.error(error);
 
@@ -127,30 +175,36 @@ const approveUser = async (req, res) => {
             });
         }
 
-        let docs = [];
-
         if (user.role === "Business Owner") {
-            docs = [
-                user.documents.gstCertificate,
-                user.documents.shopLicense,
-            ];
-        }
-        else if (user.role === "Delivery Agent") {
-            docs = [
-                user.documents.aadhaar,
-                user.documents.drivingLicense,
-            ];
-        }
+            const hasApprovedDocs =
+                user.documents?.gstCertificate?.status === "approved" &&
+                user.documents?.shopLicense?.status === "approved";
 
-        if (user.role === "Business Owner" && user.warehouseAddress && (user.warehouseAddress.latitude != null || user.warehouseAddress.fullAddress)) {
-            if (user.warehouseAddress.status === "rejected") {
+            if (!hasApprovedDocs) {
+                return res.status(400).json({
+                    message: "Cannot approve Business Owner: both GST certificate and shop license must be approved.",
+                });
+            }
+
+            if (user.warehouseAddress?.status === "rejected") {
                 return res.status(400).json({
                     message: "Cannot approve account: Business location has been rejected. Please resolve location first.",
                 });
             }
-            if (user.warehouseAddress.status === "pending") {
+
+            if (user.warehouseAddress?.status !== "approved") {
                 return res.status(400).json({
-                    message: "Please review and accept or reject the business location before approving the user.",
+                    message: "Cannot approve account: Business location must be approved before approving the user.",
+                });
+            }
+        } else if (user.role === "Delivery Agent") {
+            const hasApprovedDocs =
+                user.documents?.aadhaar?.status === "approved" &&
+                user.documents?.drivingLicense?.status === "approved";
+
+            if (!hasApprovedDocs) {
+                return res.status(400).json({
+                    message: "Cannot approve Delivery Agent: both Aadhaar and driving license must be approved.",
                 });
             }
         }
@@ -170,7 +224,7 @@ const approveUser = async (req, res) => {
 
         try {
             await transporter.sendMail({
-                from: "LogiTrack <logitrack862@gmail.com>",
+                from: resolveMailFrom(MAIL_FROM),
                 to: user.email,
                 subject: "LogiTrack Account Approved",
                 html: buildAccountApprovedEmail(user),
@@ -181,7 +235,7 @@ const approveUser = async (req, res) => {
 
         res.status(200).json({
             message: "User approved successfully",
-            user,
+            user: attachKycCheckMetadata(user),
         });
     } catch (error) {
         console.error(error);
@@ -195,7 +249,7 @@ const approveUser = async (req, res) => {
 const rejectUser = async (req, res) => {
     try {
         const { id } = req.params;
-        const { rejectionReason } = req.body;
+        const { rejectionReason } = req.body || {};
 
         const user = await User.findById(id);
 
@@ -205,26 +259,30 @@ const rejectUser = async (req, res) => {
             });
         }
 
-       
+        if (!KYC_MANAGED_ROLES.includes(user.role)) {
+            return res.status(400).json({
+                message: "Only Business Owner and Delivery Agent accounts can be rejected",
+            });
+        }
 
         let docs = [];
 
         if (user.role === "Business Owner") {
             docs = [
-                user.documents.gstCertificate,
-                user.documents.shopLicense,
+                user.documents?.gstCertificate,
+                user.documents?.shopLicense,
             ];
         }
         else if (user.role === "Delivery Agent") {
             docs = [
-                user.documents.aadhaar,
-                user.documents.drivingLicense,
+                user.documents?.aadhaar,
+                user.documents?.drivingLicense,
             ];
         }
 
         // Every document must be reviewed first
         const allReviewed = docs.every(
-            (doc) => doc.status === "approved" || doc.status === "rejected"
+            (doc) => doc?.status === "approved" || doc?.status === "rejected"
         );
 
         if (!allReviewed) {
@@ -234,14 +292,15 @@ const rejectUser = async (req, res) => {
         }
 
 
-        if (!rejectionReason || !rejectionReason.trim()) {
+        if (typeof rejectionReason !== "string" || !rejectionReason.trim()) {
             return res.status(400).json({
                 message: "Rejection reason is required",
             });
         }
 
+        const trimmedReason = rejectionReason.trim();
         user.status = "rejected";
-        user.applicationRejectionReason = rejectionReason;
+        user.applicationRejectionReason = trimmedReason;
 
         await user.save();
 
@@ -249,10 +308,10 @@ const rejectUser = async (req, res) => {
 
         try {
             await transporter.sendMail({
-                from: "LogiTrack <logitrack862@gmail.com>",
+                from: resolveMailFrom(MAIL_FROM),
                 to: user.email,
                 subject: "LogiTrack Account Rejected",
-                html: buildAccountRejectedEmail(user, rejectionReason),
+                html: buildAccountRejectedEmail(user, trimmedReason),
             });
         } catch (emailError) {
             console.warn("Rejection notification email could not be sent:", emailError.message);
@@ -260,7 +319,7 @@ const rejectUser = async (req, res) => {
 
         res.status(200).json({
             message: "User rejected successfully",
-            user,
+            user: attachKycCheckMetadata(user),
         });
     } catch (error) {
         console.error(error);
@@ -329,7 +388,7 @@ const updateDocumentStatus = async (req, res) => {
         const user = await User.findByIdAndUpdate(
             id,
             updateObject,
-            { new: true }
+            { returnDocument: "after" }
         ).select("-password");
 
         if (!user) {
@@ -340,7 +399,7 @@ const updateDocumentStatus = async (req, res) => {
 
         res.status(200).json({
             message: `${documentName} ${status}`,
-            user,
+            user: attachKycCheckMetadata(user),
         });
     } catch (error) {
         console.error(error);
@@ -391,7 +450,7 @@ const updateLocationStatus = async (req, res) => {
 
         res.status(200).json({
             message: `Business location marked as ${status}`,
-            user,
+            user: attachKycCheckMetadata(user),
         });
     } catch (error) {
         console.error("Location status update error:", error);
@@ -431,6 +490,7 @@ const getAdminMe = async (req, res) => {
 };
 
 module.exports = {
+    attachKycCheckMetadata,
     getAdminMe,
     getPendingUsers,
     getApprovedUsers,

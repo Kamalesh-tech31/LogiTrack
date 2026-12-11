@@ -38,8 +38,10 @@ export default function AnalyticsPage() {
       try {
         const analyticsData = await fetchAnalytics();
         setAnalytics(analyticsData);
-      } catch (err: any) {
-        setError(err?.message ?? "Unable to load analytics");
+      } catch (err: unknown) {
+        setError(
+          err instanceof Error ? err.message : "Unable to load analytics",
+        );
       } finally {
         setLoading(false);
       }
@@ -85,11 +87,11 @@ export default function AnalyticsPage() {
   const summaryCards = analytics
     ? [
         {
-          title: "Total Revenue",
+          title: "Revenue (delivered orders)",
           value: `₹${analytics.totalRevenue.toLocaleString()}`,
           icon: IndianRupee,
           accent: "text-[#F97316]",
-          footnote: "Cumulative store earnings",
+          footnote: "Delivered & completed orders",
         },
         {
           title: "Total Orders",
@@ -110,7 +112,7 @@ export default function AnalyticsPage() {
           value: analytics.lowStockCount.toString(),
           icon: AlertTriangle,
           accent: "text-amber-400",
-          footnote: "SKUs below minimum safety",
+          footnote: "SKUs at or below minimum safety",
         },
       ]
     : [];
@@ -154,7 +156,7 @@ export default function AnalyticsPage() {
         <div className="rounded-3xl border border-red-500/30 bg-red-500/10 p-6 text-center space-y-2">
           <AlertCircle size={24} className="mx-auto text-red-400" />
           <p className="text-sm font-bold text-white">Error loading analytics</p>
-          <p className="text-xs text-red-300">{error}</p>
+          <p className="text-xs text-red-300 break-words">{error}</p>
         </div>
       )}
 
@@ -167,24 +169,30 @@ export default function AnalyticsPage() {
               return (
                 <div
                   key={card.title}
-                  className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-6 shadow-sm flex flex-col justify-between"
+                  className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-6 shadow-sm flex flex-col justify-between min-w-0"
                 >
-                  <div>
-                    <div className="flex items-center justify-between">
-                      <p className="text-[11px] uppercase tracking-wider font-semibold text-[#A1A1AA]">
+                  <div className="min-w-0">
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <p className="text-[11px] uppercase tracking-wider font-semibold text-[#A1A1AA] truncate">
                         {card.title}
                       </p>
-                      <div className={`flex h-10 w-10 items-center justify-center rounded-2xl bg-[#111214] border border-[#2A2B30] ${card.accent}`}>
+                      <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#111214] border border-[#2A2B30] ${card.accent}`}>
                         <Icon size={18} />
                       </div>
                     </div>
 
-                    <p className="mt-2 text-2xl sm:text-3xl font-extrabold text-white font-display">
+                    <p
+                      className="mt-2 text-2xl sm:text-3xl font-extrabold text-white font-display truncate"
+                      title={card.value}
+                    >
                       {card.value}
                     </p>
                   </div>
 
-                  <p className="mt-3 text-xs text-[#A1A1AA]/80 border-t border-[#2A2B30]/60 pt-3">
+                  <p
+                    className="mt-3 text-xs text-[#A1A1AA]/80 border-t border-[#2A2B30]/60 pt-3 truncate"
+                    title={card.footnote}
+                  >
                     {card.footnote}
                   </p>
                 </div>
@@ -195,16 +203,16 @@ export default function AnalyticsPage() {
           {/* Charts Row */}
           <div className="grid gap-6 xl:grid-cols-3">
             {/* Stock Health Donut Card */}
-            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-6 shadow-sm flex flex-col justify-between">
-              <div className="pb-4 border-b border-[#2A2B30]/60 flex items-center justify-between">
-                <div>
-                  <h2 className="text-base font-bold text-white font-display">Stock Health</h2>
-                  <p className="text-xs text-[#A1A1AA] mt-0.5">Inventory reserve distribution</p>
+            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-6 shadow-sm flex flex-col justify-between min-w-0">
+              <div className="pb-4 border-b border-[#2A2B30]/60 flex items-center justify-between gap-2 min-w-0">
+                <div className="min-w-0">
+                  <h2 className="text-base font-bold text-white font-display truncate">Stock Health</h2>
+                  <p className="text-xs text-[#A1A1AA] mt-0.5 truncate">Inventory reserve distribution</p>
                 </div>
-                <PieIcon size={16} className="text-[#F97316]" />
+                <PieIcon size={16} className="text-[#F97316] shrink-0" />
               </div>
 
-              <div className="py-4 flex flex-col items-center justify-center relative min-h-[220px]">
+              <div className="py-4 flex flex-col items-center justify-center relative min-h-[220px] min-w-0">
                 {hasStockData ? (
                   <>
                     <div className="h-44 w-44">
@@ -252,16 +260,29 @@ export default function AnalyticsPage() {
             </div>
 
             {/* 30 Day Revenue Comparison Bar Chart */}
-            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-6 shadow-sm flex flex-col justify-between">
-              <div className="pb-4 border-b border-[#2A2B30]/60 flex items-center justify-between">
-                <div>
-                  <h2 className="text-base font-bold text-white font-display">30-Day Revenue</h2>
-                  <p className="text-xs text-[#A1A1AA] mt-0.5">Current vs previous period income</p>
+            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-6 shadow-sm flex flex-col justify-between min-w-0">
+              <div className="pb-4 border-b border-[#2A2B30]/60 flex items-center justify-between gap-2 min-w-0">
+                <div className="min-w-0">
+                  <h2 className="text-base font-bold text-white font-display truncate">30-Day Revenue</h2>
+                  <p className="text-xs text-[#A1A1AA] mt-0.5 truncate">Delivered & completed orders — current vs previous period</p>
                 </div>
-                <TrendingUp size={16} className="text-emerald-400" />
+                <div className="flex items-center gap-2 shrink-0">
+                  {analytics && analytics.prev30Revenue > 0 && (
+                    <span
+                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-mono font-bold border shrink-0 ${
+                        analytics.salesGrowthPercent < 0
+                          ? "bg-red-500/10 text-red-400 border-red-500/30"
+                          : "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
+                      }`}
+                    >
+                      {`${analytics.salesGrowthPercent >= 0 ? "+" : ""}${analytics.salesGrowthPercent}%`}
+                    </span>
+                  )}
+                  <TrendingUp size={16} className="text-emerald-400 shrink-0" />
+                </div>
               </div>
 
-              <div className="h-64 mt-4 relative flex items-center justify-center">
+              <div className="h-64 mt-4 relative flex items-center justify-center min-w-0 w-full">
                 {hasRevenueData ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={revenueComparison}>
@@ -269,7 +290,7 @@ export default function AnalyticsPage() {
                       <XAxis dataKey="label" stroke="#A1A1AA" fontSize={11} tickLine={false} />
                       <YAxis stroke="#A1A1AA" fontSize={11} tickLine={false} />
                       <Tooltip
-                        formatter={(value: number) => [`₹${value.toLocaleString()}`, "Revenue"]}
+                        formatter={(value) => [`₹${Number(value ?? 0).toLocaleString()}`, "Revenue"]}
                         contentStyle={{
                           backgroundColor: "#111214",
                           border: "1px solid #2A2B30",
@@ -292,16 +313,16 @@ export default function AnalyticsPage() {
             </div>
 
             {/* Delivered Orders Trend */}
-            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-6 shadow-sm flex flex-col justify-between">
-              <div className="pb-4 border-b border-[#2A2B30]/60 flex items-center justify-between">
-                <div>
-                  <h2 className="text-base font-bold text-white font-display">Fulfillment Trend</h2>
-                  <p className="text-xs text-[#A1A1AA] mt-0.5">Delivered orders comparison</p>
+            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-6 shadow-sm flex flex-col justify-between min-w-0">
+              <div className="pb-4 border-b border-[#2A2B30]/60 flex items-center justify-between gap-2 min-w-0">
+                <div className="min-w-0">
+                  <h2 className="text-base font-bold text-white font-display truncate">Fulfillment Trend</h2>
+                  <p className="text-xs text-[#A1A1AA] mt-0.5 truncate">Delivered orders comparison</p>
                 </div>
-                <PackageCheck size={16} className="text-blue-400" />
+                <PackageCheck size={16} className="text-blue-400 shrink-0" />
               </div>
 
-              <div className="h-64 mt-4 relative flex items-center justify-center">
+              <div className="h-64 mt-4 relative flex items-center justify-center min-w-0 w-full">
                 {hasDeliveredData ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={deliveryComparison}>
@@ -309,7 +330,7 @@ export default function AnalyticsPage() {
                       <XAxis dataKey="label" stroke="#A1A1AA" fontSize={11} tickLine={false} />
                       <YAxis stroke="#A1A1AA" fontSize={11} tickLine={false} />
                       <Tooltip
-                        formatter={(value: number) => [value.toLocaleString(), "Delivered Orders"]}
+                        formatter={(value) => [Number(value ?? 0).toLocaleString(), "Delivered Orders"]}
                         contentStyle={{
                           backgroundColor: "#111214",
                           border: "1px solid #2A2B30",
@@ -334,40 +355,40 @@ export default function AnalyticsPage() {
 
           {/* Detailed Period Statistics Cards */}
           <div className="grid gap-6 xl:grid-cols-2">
-            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-6 shadow-sm space-y-4">
-              <div className="pb-3 border-b border-[#2A2B30]/60">
-                <h2 className="text-base font-bold text-white font-display">Last 30 Days Activity</h2>
-                <p className="text-xs text-[#A1A1AA]">Recent operational order counts</p>
+            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-6 shadow-sm space-y-4 min-w-0">
+              <div className="pb-3 border-b border-[#2A2B30]/60 min-w-0">
+                <h2 className="text-base font-bold text-white font-display truncate">Last 30 Days Activity</h2>
+                <p className="text-xs text-[#A1A1AA] truncate">Recent operational order counts</p>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
-                <div className="rounded-2xl bg-[#111214] border border-[#2A2B30] p-4">
-                  <p className="text-[11px] uppercase tracking-wider font-semibold text-[#A1A1AA]">Total Orders</p>
-                  <p className="mt-2 text-2xl font-extrabold text-white font-display">{analytics.last30Orders.toLocaleString()}</p>
+                <div className="rounded-2xl bg-[#111214] border border-[#2A2B30] p-4 min-w-0">
+                  <p className="text-[11px] uppercase tracking-wider font-semibold text-[#A1A1AA] truncate">Total Orders</p>
+                  <p className="mt-2 text-2xl font-extrabold text-white font-display truncate">{analytics.last30Orders.toLocaleString()}</p>
                 </div>
 
-                <div className="rounded-2xl bg-[#111214] border border-[#2A2B30] p-4">
-                  <p className="text-[11px] uppercase tracking-wider font-semibold text-[#A1A1AA]">Delivered</p>
-                  <p className="mt-2 text-2xl font-extrabold text-white font-display">{analytics.last30DeliveredOrders.toLocaleString()}</p>
+                <div className="rounded-2xl bg-[#111214] border border-[#2A2B30] p-4 min-w-0">
+                  <p className="text-[11px] uppercase tracking-wider font-semibold text-[#A1A1AA] truncate">Delivered</p>
+                  <p className="mt-2 text-2xl font-extrabold text-white font-display truncate">{analytics.last30DeliveredOrders.toLocaleString()}</p>
                 </div>
               </div>
             </div>
 
-            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-6 shadow-sm space-y-4">
-              <div className="pb-3 border-b border-[#2A2B30]/60">
-                <h2 className="text-base font-bold text-white font-display">Previous 30 Days Activity</h2>
-                <p className="text-xs text-[#A1A1AA]">Prior comparative benchmark period</p>
+            <div className="rounded-3xl border border-[#2A2B30] bg-[#1A1B1E] p-6 shadow-sm space-y-4 min-w-0">
+              <div className="pb-3 border-b border-[#2A2B30]/60 min-w-0">
+                <h2 className="text-base font-bold text-white font-display truncate">Previous 30 Days Activity</h2>
+                <p className="text-xs text-[#A1A1AA] truncate">Prior comparative benchmark period</p>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
-                <div className="rounded-2xl bg-[#111214] border border-[#2A2B30] p-4">
-                  <p className="text-[11px] uppercase tracking-wider font-semibold text-[#A1A1AA]">Total Orders</p>
-                  <p className="mt-2 text-2xl font-extrabold text-white font-display">{analytics.prev30Orders.toLocaleString()}</p>
+                <div className="rounded-2xl bg-[#111214] border border-[#2A2B30] p-4 min-w-0">
+                  <p className="text-[11px] uppercase tracking-wider font-semibold text-[#A1A1AA] truncate">Total Orders</p>
+                  <p className="mt-2 text-2xl font-extrabold text-white font-display truncate">{analytics.prev30Orders.toLocaleString()}</p>
                 </div>
 
-                <div className="rounded-2xl bg-[#111214] border border-[#2A2B30] p-4">
-                  <p className="text-[11px] uppercase tracking-wider font-semibold text-[#A1A1AA]">Delivered</p>
-                  <p className="mt-2 text-2xl font-extrabold text-white font-display">{analytics.prev30DeliveredOrders.toLocaleString()}</p>
+                <div className="rounded-2xl bg-[#111214] border border-[#2A2B30] p-4 min-w-0">
+                  <p className="text-[11px] uppercase tracking-wider font-semibold text-[#A1A1AA] truncate">Delivered</p>
+                  <p className="mt-2 text-2xl font-extrabold text-white font-display truncate">{analytics.prev30DeliveredOrders.toLocaleString()}</p>
                 </div>
               </div>
             </div>
