@@ -1,16 +1,16 @@
 # LogiTrack Backend
 
-Verified on 2026-12-11 against last commit 63cad61 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
+Verified on 2026-12-11 against last commit be326d5 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
 
-Node.js (`CommonJS`), Express 5, and Mongoose 9 REST API server powering authentication, OTP registration & admin access, owner catalog & inventory management, customer ordering & tracking, last-mile driver dispatch & OTP handover, analytics, and KYC verification.
+Node.js `22.x` (`engines.node: "22.x"`, `CommonJS`), Express 5, and Mongoose 9 REST API server powering authentication, OTP registration & admin access, owner catalog & inventory management, customer ordering & tracking, last-mile driver dispatch & OTP handover, analytics, and KYC verification.
 
 ---
 
 ## Architecture and Entrypoints
 
 - `backend/server.js` — Root entrypoint wrapper loading `dotenv` and requiring `src/server.js`.
-- `backend/src/server.js` — Loads `dotenv`, resolves `PORT` (`Number(process.env.PORT || 5000)`), connects to MongoDB via `src/config/db.js`, starts HTTP listening on `0.0.0.0`, and exports `app`.
-- `backend/src/app.js` — Pure Express application builder (no `dotenv.config()`, no DB connection, no `app.listen()`) imported by both `src/server.js` and the Jest integration test suite. Configures `trust proxy`, global middleware (`corsConfig`, `helmet()`, `express.json({ limit: "1mb" })`, `express.urlencoded({ extended: true, limit: "1mb" })`, `globalLimiter`, `requestLogger`), `/health`, `/`, all 13 API routers, a JSON 404 handler, and `errorHandler`.
+- `backend/src/server.js` — Skips startup/signals under `NODE_ENV === "test" || JEST_WORKER_ID`. Outside tests, calls `validateEnv(process.env)` (`src/config/env.js`), resolves `PORT` (`Number(process.env.PORT || 5000)`), connects to MongoDB via `src/config/db.js`, starts HTTP listening on `0.0.0.0`, and handles graceful `SIGTERM`/`SIGINT` shutdown (`10s` force exit) plus secret-free `unhandledRejection` / `uncaughtException` logs.
+- `backend/src/app.js` — Pure Express application builder (no `dotenv.config()`, no DB connection, no `app.listen()`) imported by both `src/server.js` and the Jest integration test suite. Configures `app.resolveTrustProxy` (`TRUST_PROXY`), global middleware (`corsConfig`, `helmet()`, `express.json({ limit: "1mb" })`, `express.urlencoded({ extended: true, limit: "1mb" })`, `globalLimiter`, `requestLogger`), `/health` (`200` DB connected / `503` disconnected), `/`, all 13 API routers, a JSON 404 handler, and `errorHandler`.
 
 ---
 
@@ -80,7 +80,7 @@ Node.js (`CommonJS`), Express 5, and Mongoose 9 REST API server powering authent
 
 ## Middleware, Rate Limits, Upload Rules, and Error Format
 
-- **Security & Parsing (`src/app.js`)**: `TRUST_PROXY` (defaults to `false`), `corsConfig.js`, `helmet()`, `express.json({ limit: "1mb" })`, `express.urlencoded({ extended: true, limit: "1mb" })`, `requestLogger`.
+- **Security & Parsing (`src/app.js`)**: `TRUST_PROXY` (`app.resolveTrustProxy`, defaults to `false`; set `1` behind Render's proxy), `corsConfig.js` (dynamic `FRONTEND_URL` + `CORS_ORIGINS` allowlist; localhost in non-prod only; `callback(null, false)` on denied origins), `helmet()`, `express.json({ limit: "1mb" })`, `express.urlencoded({ extended: true, limit: "1mb" })`, `requestLogger` (`req.path` only, no query strings).
 - **Rate Limit Tiers (`src/middleware/rateLimiter.js`, in-memory stores; returns HTTP `429` `{ success: false, message: "Too many requests. Please try again in a few minutes." }`)**:
   - `globalLimiter`: `1000 / 15m` (skips `/health`, keyed by verified JWT user ID else IP).
   - `loginIpLimiter` (`30 / 15m`, `skipSuccessfulRequests: true`), `loginAccountLimiter` (`10 / 15m` per IP+email, `skipSuccessfulRequests: true`).
@@ -111,4 +111,4 @@ Node.js (`CommonJS`), Express 5, and Mongoose 9 REST API server powering authent
   - `npm test` — runs `jest --runInBand`
 - Automated Test Suite (`backend/tests/`, `jest.config.js`):
   - Uses `mongodb-memory-server` and `supertest(src/app.js)` with isolated test env vars in `tests/env.js` and `tests/setup.js` — never loads `.env` and never connects to MongoDB Atlas.
-  - Suites (12 suites, 101 passing tests): `characterization.test.js`, `fixes.test.js`, `inventory.test.js`, `gstin.test.js`, `batch7.test.js`, `batch8.test.js`, `mailfrom.test.js`, `batch9.test.js`, `case-sensitivity.test.js`, `featureB.test.js`, `featureC.test.js`, and `round6.test.js` (public customer marketplace queries/indexes, categories, `/:id` detail + `related`, and seller privacy).
+  - Suites (13 suites, 116 passing tests): `characterization.test.js`, `fixes.test.js`, `inventory.test.js`, `gstin.test.js`, `batch7.test.js`, `batch8.test.js`, `mailfrom.test.js`, `batch9.test.js`, `case-sensitivity.test.js`, `featureB.test.js`, `featureC.test.js`, `round6.test.js`, and `round7.test.js` (bulk-claim anchor continuation, production CORS allowlist, secret-free logging, `/health` DB readiness, shutdown & startup `env.js` validation, `TRUST_PROXY`, approved/active `assignOrder` gate, and escaped owner product search).

@@ -1,18 +1,18 @@
 # LogiTrack Developer Guide
 
-Verified on 2026-12-11 against last commit 63cad61 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
+Verified on 2026-12-11 against last commit be326d5 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
 
 ---
 
 ## 1. Monorepo Conventions
 
 ### Backend (`backend/`)
-- **Module System & Runtime**: CommonJS (`"type": "commonjs"` in `backend/package.json`). Use `require(...)` and `module.exports`. Verified runtime is Node.js `v22.20.0` (`nodemailer@^10.6.3` requires Node `>=20.0.0`).
+- **Module System & Runtime**: CommonJS (`"type": "commonjs"` in `backend/package.json` with `"engines": { "node": "22.x" }`). Use `require(...)` and `module.exports`. Verified runtime is Node.js `v22.20.0`.
 - **Framework & ODM**: Express `^5.3.0` and Mongoose `^9.13.2`.
 - **Shared Email Sender Helper (`backend/src/utils/emailTemplate.js`)**: Exports `resolveMailFrom()` for `adminController.js` (`const MAIL_FROM = process.env.MAIL_FROM;`) and `registrationOtpService.js`, while `deliveryOtpService.js` reads `process.env.MAIL_FROM` directly at the Brevo transporter level (falling back to `GMAIL_USER`). If `MAIL_FROM` is unset at send time, one `console.warn` per process is logged without throwing or leaking credentials. Always configure `MAIL_FROM` in `backend/.env` to a sender verified in Brevo.
 - **Entrypoint Split**:
-  - `backend/src/app.js`: Pure Express application builder (no `dotenv.config()`, no `connectDB()`, no `app.listen()`). Configures `trust proxy`, `corsConfig`, `helmet()`, `1mb` body limits, `globalLimiter`, `requestLogger`, `/health`, `/`, 13 mounted API routers, a JSON 404 handler, and `errorHandler`.
-  - `backend/src/server.js` (wrapped by `backend/server.js`): Loads `dotenv`, resolves `PORT` (`Number(process.env.PORT || 5000)`, while `backend/.env.example` sets `PORT=8000`), calls `connectDB()`, and binds `app.listen(PORT, "0.0.0.0")`.
+  - `backend/src/app.js`: Pure Express application builder (no `dotenv.config()`, no `connectDB()`, no `app.listen()`). Configures `app.resolveTrustProxy` (`TRUST_PROXY`), `corsConfig`, `helmet()`, `1mb` body limits, `globalLimiter`, `requestLogger` (`req.path` only, no query strings), `/health` (`200` connected / `503` disconnected), `/`, 13 mounted API routers, a JSON 404 handler, and `errorHandler`.
+  - `backend/src/server.js` (wrapped by `backend/server.js`): Skips startup/signals under `NODE_ENV === "test" || JEST_WORKER_ID`. Outside tests, calls `validateEnv(process.env)` (`src/config/env.js`), resolves `PORT` (`Number(process.env.PORT || 5000)`, while `backend/.env.example` sets `PORT=8000`), calls `connectDB()`, binds `app.listen(PORT, "0.0.0.0")`, and installs `SIGTERM` / `SIGINT` graceful shutdown (`10s` `.unref()` forced exit) plus secret-free `unhandledRejection` / `uncaughtException` handlers.
 - **Lowercase `product.js` Filename Caution**: The Mongoose Product model lives at `backend/src/models/product.js` (lowercase `p`), unlike `User.js`, `Order.js`, `Notification.js`, `InventoryHistory.js`, `LocationUpdate.js`, and `RegistrationOtp.js`. On Windows NTFS (case-insensitive), `require("../models/Product")` appears to work locally, but on Linux/Vercel/Render containers (case-sensitive), it fails with `MODULE_NOT_FOUND`. Always import `../models/product` with lowercase `p`; `backend/tests/case-sensitivity.test.js` verifies all relative `require()` calls against `fs.readdirSync`.
 - **Shared Low-Stock Helper (`backend/src/utils/inventory.js`)**: Exports `isLowStock(stock, minStock)` returning `stock <= minStock` for finite numbers, used consistently across `inventoryController.js`, `analyticsController.js`, and `productController.js`.
 - **Shared GSTIN Utility (`backend/src/utils/gstin.js`)**: Exports `GSTIN_FORMAT_REGEX`, `normalizeGstin`, `validateGstinFormat` (enforces 15-character Indian GSTIN structure without blocking registration on check digit), `computeGstinCheckDigit` (GSTN Luhn mod-36), and `verifyGstinCheckDigit` (surfaced as informational `gstFormatValid` / `checkDigitValid` flags in `adminController.js`).
@@ -28,7 +28,7 @@ Verified on 2026-12-11 against last commit 63cad61 (the commit hash refers to th
   - `frontend/components/customer/TwoStageDeliveryMap.tsx` dynamically imports `frontend/components/customer/TwoStageDeliveryMapInner.tsx`.
   - `frontend/components/delivery/BulkTwoStageDeliveryMap.tsx` dynamically imports `frontend/components/delivery/BulkTwoStageDeliveryMapInner.tsx`.
   - `frontend/components/delivery/MapLocationPicker.tsx` dynamically imports `frontend/components/delivery/MapLocationPickerInner.tsx`.
-- **Central API Client (`frontend/lib/api.ts`) & Session Helper (`frontend/lib/session.ts`)**: All backend calls go through `apiRequest<T>(path, init)`, which targets `API_BASE_URL` (`process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"`), injects `Authorization: Bearer <token>` from `localStorage.getItem("token")`, skips `Content-Type: application/json` when `init.body` is `FormData`, unwraps `json.data` when `"data" in json`, throws `Error` (with `.status` attached) from `{ message | error }` on non-2xx responses, delegates HTTP `401` (except `/api/auth/login`, `/api/auth/register`, and its OTP routes) to `handleUnauthorized()` (clearing all 7 session keys and redirecting to `/login` or `/register`), and delegates HTTP `403` `"Account not approved"` to `handleAccountNotApproved()` (redirecting to `/awaiting_approval` without logging out).
+- **Central API Client (`frontend/lib/api.ts`) & Session Helper (`frontend/lib/session.ts`)**: All backend calls resolve the base URL lazily via `getApiBaseUrl()` (which trims trailing slashes from `process.env.NEXT_PUBLIC_API_URL`, falls back to `"http://localhost:8000"` locally / during SSR, and throws only when called on a non-localhost production browser with `NEXT_PUBLIC_API_URL` unset). `apiRequest<T>(path, init, options?)` injects `Authorization: Bearer <token>` from `localStorage.getItem("token")`, skips `Content-Type: application/json` when `init.body` is `FormData`, unwraps `json.data` when `"data" in json` unless `{ unwrapData: false }` is passed (used by `bulkClaimOrders`), throws `Error` (with `.status` attached) from `{ message | error }` on non-2xx responses, delegates HTTP `401` (except `/api/auth/login`, `/api/auth/register`, and its OTP routes) to `handleUnauthorized()` (clearing all 7 session keys and redirecting to `/login` or `/register`), and delegates HTTP `403` `"Account not approved"` to `handleAccountNotApproved()` (redirecting to `/awaiting_approval` without logging out).
 - **Role Guards (`frontend/components/common/RoleGuard.tsx`)**: Client-side portal layouts (`customer/layout.tsx`, `owner/layout.tsx`, `delivery/layout.tsx`) wrap children in `<RoleGuard allowedRoles={[...]}>`, showing a loading spinner until verified so protected content never flashes, redirecting missing tokens to `/login` and wrong roles (including `Admin`) to their role home (`/customer`, `/owner`, `/delivery/dashboard`, `/admin`). (`AdminRoleRedirect.tsx` was folded into `RoleGuard.tsx`.)
 - **Shared Frontend Domain Helpers**:
   - `frontend/lib/orderCode.ts`: Exports `formatOrderCode(orderId, fallbackId)` which strips `deliv_`, `track_`, and `#` prefixes and formats `#` + uppercase last 6 characters (falling back to `_id`, or `#------` if both are empty).
@@ -72,23 +72,23 @@ Follow this checklist whenever adding or modifying an endpoint:
 
 ---
 
-## 3. Running Frontend Checks and Known ESLint 9 Limitation
+## 3. Running Frontend Checks and ESLint Notes
 
-Run commands inside `C:\Users\Digit\LogiTrack\frontend`. (On Windows PowerShell where execution policy blocks `.ps1` wrappers, invoke `npx.cmd` / `npm.cmd`.)
+Run commands inside `C:\Users\Digit\LogiTrack\frontend` (requires Node `22.x`). (On Windows PowerShell where execution policy blocks `.ps1` wrappers, invoke `npx.cmd` / `npm.cmd`.)
 
-- **TypeScript Type Check (Mandatory)**:
+- **TypeScript Type Check (Enforced by Next Build Too)**:
   ```powershell
   cd C:\Users\Digit\LogiTrack\frontend
   npx.cmd tsc --noEmit
   ```
-  `frontend/next.config.mjs` currently sets `typescript: { ignoreBuildErrors: true }`, which means `npm run build` silently skips TypeScript errors. Always run `npx tsc --noEmit` directly before considering frontend changes verified.
+  `frontend/next.config.mjs` now sets `typescript: { ignoreBuildErrors: false }`, so TypeScript errors also fail `npm run build`.
 
 - **Production Build**:
   ```powershell
   cd C:\Users\Digit\LogiTrack\frontend
   npm.cmd run build
   ```
-  Executes `next build --no-lint` (produces `38/38` static pre-rendered pages across `37` route entries: `35` static routes plus `2` dynamic routes `/customer/products/[id]` and `/owner/products/[id]/edit`, with `eslint: { ignoreDuringBuilds: true }` and `images: { unoptimized: true }`).
+  Executes `next build --no-lint` (produces `38/38` static pre-rendered pages across `37` route entries: `35` static routes plus `2` dynamic routes `/customer/products/[id]` and `/owner/products/[id]/edit`, with `eslint: { ignoreDuringBuilds: true }` and `images: { unoptimized: true }`). When `VERCEL=1`, `next.config.mjs` requires `NEXT_PUBLIC_API_URL` at build time and throws if unset (because `NEXT_PUBLIC_` vars are inlined at build time).
 
 - **Import Case-Sensitivity Check (Linux Deploy Safety)**:
   ```powershell
@@ -97,8 +97,12 @@ Run commands inside `C:\Users\Digit\LogiTrack\frontend`. (On Windows PowerShell 
   ```
   Runs `node scripts/check-import-case.mjs` (plain Node, zero dependencies) verifying every relative and `@/` import across `app/`, `components/`, and `lib/` matches exact on-disk casing via `fs.readdirSync`.
 
-- **Known ESLint 9 Flat-Config Limitation (`frontend/eslint.config.mjs`)**:
-  `frontend/package.json` installs `eslint: "^9"` (`9.39.4`) alongside `eslint-config-next: "15.5.29"`. However, `frontend/eslint.config.mjs` passes legacy `.eslintrc` options (`extends: ["next/core-web-vitals", "next/typescript"]`, `ignorePatterns: [...]`) into ESLint 9's `defineConfig(...)`, and a legacy `frontend/.eslintignore` file is still present. Running `npm run lint` / `eslint .` fails with `ESLintIgnoreWarning` and `TypeError: Plugin "next" not found.` until `eslint.config.mjs` is migrated to ESLint 9 flat config (via `FlatCompat` from `@eslint/eslintrc` or Next 16's native flat config).
+- **ESLint 9 Flat Config (`frontend/eslint.config.mjs`)**:
+  ```powershell
+  cd C:\Users\Digit\LogiTrack\frontend
+  npm.cmd run lint
+  ```
+  `frontend/eslint.config.mjs` uses native ESLint 9 flat config (`eslint/config` + `@next/eslint-plugin-next`, `react`, `react-hooks`, `jsx-a11y`, `import`, `@typescript-eslint`), and legacy `frontend/.eslintignore` was removed in favor of `globalIgnores`. `npm run lint` runs cleanly without crashing and currently reports `79` errors and `71` warnings (`150` problems total), so `next build --no-lint` and `eslint.ignoreDuringBuilds: true` remain enabled. See [deployment.md](deployment.md) for Render/Vercel deployment settings.
 
 ---
 
@@ -112,12 +116,12 @@ npm.cmd test
 ```
 
 - **How `jest.config.js` isolates tests**:
-  - `scripts.test` in `backend/package.json` runs `jest --runInBand` (`12` suites, `101` tests passing across `characterization.test.js`, `fixes.test.js`, `inventory.test.js`, `gstin.test.js`, `batch7.test.js`, `batch8.test.js`, `mailfrom.test.js`, `batch9.test.js`, `case-sensitivity.test.js`, `featureB.test.js`, `featureC.test.js`, and `round6.test.js`).
+  - `scripts.test` in `backend/package.json` runs `jest --runInBand` (`13` suites, `116` tests passing across `characterization.test.js`, `fixes.test.js`, `inventory.test.js`, `gstin.test.js`, `batch7.test.js`, `batch8.test.js`, `mailfrom.test.js`, `batch9.test.js`, `case-sensitivity.test.js`, `featureB.test.js`, `featureC.test.js`, `round6.test.js`, and `round7.test.js`).
   - `backend/jest.config.js` configures `testEnvironment: "node"`, `testMatch: ["<rootDir>/tests/**/*.test.js"]`, `testTimeout: 30000`, `clearMocks: true`, `setupFiles: ["<rootDir>/tests/env.js"]`, and `setupFilesAfterEnv: ["<rootDir>/tests/setup.js"]`.
   - `tests/env.js` runs before any app/model import: sets `NODE_ENV="test"`, sets an ephemeral `JWT_SECRET`, raises rate-limit max thresholds, sets dummy SMTP vars, and runs `delete process.env.MONGO_URI; delete process.env.MONGODB_URI;`.
   - `tests/setup.js` mocks `nodemailer`, starts an isolated in-memory `MongoMemoryServer`, asserts the connection URI starts with `mongodb://127.0.0.1` or `mongodb://localhost` (and never `mongodb+srv://`), deletes all collection documents in `beforeEach`, and disconnects/stops MongoMemoryServer in `afterAll`.
-  - Because `src/app.js` does not load `dotenv` or call `connectDB()`, backend tests **never** load `.env` and **never** touch MongoDB Atlas.
-  - Also run the `require()` smoke test across every `.js` file under `backend/src/` except `server.js` (`54` modules loaded, `0` failures) and `node --check` on modified backend files.
+  - Because `src/app.js` does not load `dotenv` or call `connectDB()`, backend tests **never** load `.env` and **never** touch MongoDB Atlas (`src/server.js` also skips `validateEnv`/`startServer` under `NODE_ENV === "test" || JEST_WORKER_ID`).
+  - Also run the `require()` smoke test across every `.js` file under `backend/src/` except `server.js` (`55` modules loaded including `config/env.js`, `0` failures) and `node --check` on modified backend files.
 
 ---
 

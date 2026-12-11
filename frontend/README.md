@@ -1,8 +1,8 @@
 # LogiTrack Frontend
 
-Verified on 2026-12-11 against last commit 63cad61 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
+Verified on 2026-12-11 against last commit be326d5 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
 
-Next.js `15.5.29` (App Router, React 19, TypeScript, Tailwind CSS v4) web interface for LogiTrack across Customer, Business Owner, Delivery Agent, and Admin workflows.
+Next.js `15.5.29` (App Router, React 19, TypeScript, Tailwind CSS v4, `"engines": { "node": "22.x" }`) web interface for LogiTrack across Customer, Business Owner, Delivery Agent, and Admin workflows.
 
 ---
 
@@ -56,13 +56,13 @@ Create `frontend/.env.local` from `frontend/.env.example`:
 NEXT_PUBLIC_API_URL=http://localhost:8000
 ```
 
-`frontend/lib/api.ts` defaults `API_BASE_URL` to `process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"`. No other `NEXT_PUBLIC_*` environment variables are used.
+`frontend/lib/api.ts` resolves the backend origin lazily via `getApiBaseUrl()` (`process.env.NEXT_PUBLIC_API_URL`, trailing slashes trimmed; falls back to `"http://localhost:8000"` locally and throws only when called in a non-localhost production browser if unset). **`NEXT_PUBLIC_` variables are baked in at build time**: set `NEXT_PUBLIC_API_URL` in Vercel before running a production build (`frontend/next.config.mjs` enforces this when `VERCEL === "1"`). No other `NEXT_PUBLIC_*` environment variables are used.
 
 ---
 
 ## Central API Client (`frontend/lib/api.ts`)
 
-- `apiRequest<T>(path, init)` automatically injects `Authorization: Bearer <token>` from `localStorage.getItem("token")`, skips `Content-Type: application/json` for `FormData` uploads, unwraps `json.data` when present, parses `{ message | error }` into thrown `Error` instances (with `.status` attached) on non-2xx responses, calls `handleUnauthorized()` from `frontend/lib/session.ts` on HTTP `401` (except `/api/auth/login`, `/api/auth/register`, and OTP routes) clearing all 7 session keys and redirecting to `/register` or `/login`, and calls `handleAccountNotApproved()` on HTTP `403` `"Account not approved"` (redirecting to `/awaiting_approval` without logging out).
+- `apiRequest<T>(path, init, options?)` calls `getApiBaseUrl()` lazily at request time, automatically injects `Authorization: Bearer <token>` from `localStorage.getItem("token")`, skips `Content-Type: application/json` for `FormData` uploads, unwraps `json.data` when present unless `{ unwrapData: false }` is passed (used by `bulkClaimOrders`), parses `{ message | error }` into thrown `Error` instances (with `.status` attached) on non-2xx responses, calls `handleUnauthorized()` from `frontend/lib/session.ts` on HTTP `401` (except `/api/auth/login`, `/api/auth/register`, and OTP routes) clearing all 7 session keys and redirecting to `/register` or `/login`, and calls `handleAccountNotApproved()` on HTTP `403` `"Account not approved"` (redirecting to `/awaiting_approval` without logging out).
 - `RoleGuard` (`frontend/components/common/RoleGuard.tsx`) guards Customer, Business Owner, and Delivery Agent layouts by reading `getStoredSession()`, showing a loading state until verified, redirecting missing tokens to `/login`, and redirecting mismatched roles (including `Admin`) to their home route.
 - Exported TypeScript domain interfaces include `OwnerDeliveryRecord` (matching `GET /api/deliveries?owner=true`), `CustomerProduct`, `CustomerOrderSummary`, `OwnerProductRecord`, `OwnerOrderRecord`, `OwnerDeliveryAgentRecord`, `InventoryProduct`, `InventoryHistoryEntry`, `InventoryMutationResult`, `DeliveryRecord`, `NearbyOrdersResponse`, and `AdminUser` (with optional `gstFormatValid` and `checkDigitValid`).
 
@@ -91,5 +91,5 @@ Run from `frontend/`:
 - `npm run lint` — runs `eslint .`
 
 Notes on `next.config.mjs` and `eslint.config.mjs`:
-- `frontend/next.config.mjs` currently sets `typescript.ignoreBuildErrors: true`, `eslint.ignoreDuringBuilds: true`, and `images.unoptimized: true`. Run `npx tsc --noEmit` explicitly to check TypeScript (`0` errors verified).
-- `frontend/eslint.config.mjs` currently invokes ESLint 9 `defineConfig` with legacy `.eslintrc` keys (`extends: ["next/core-web-vitals", "next/typescript"]`, `ignorePatterns`), causing `npx eslint .` to exit `2` (`Plugin "next" not found`) until migrated to flat config / `FlatCompat` in a follow-up cleanup.
+- `frontend/next.config.mjs` enforces `typescript.ignoreBuildErrors: false`, keeps `eslint.ignoreDuringBuilds: true` and `images.unoptimized: true`, and throws if `VERCEL === "1"` and `NEXT_PUBLIC_API_URL` is unset (warning locally in non-Vercel production builds).
+- `frontend/eslint.config.mjs` uses native ESLint 9 flat config (`@next/eslint-plugin-next`, `react`, `react-hooks`, `jsx-a11y`, `import`, `@typescript-eslint`, with `globalIgnores`; legacy `.eslintignore` removed). `npm run lint` executes cleanly and currently reports `79` errors and `71` warnings (`150` problems total), so `next build --no-lint` and `eslint.ignoreDuringBuilds: true` remain enabled.

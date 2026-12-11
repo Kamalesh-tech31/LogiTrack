@@ -1,6 +1,6 @@
 # LogiTrack Business Rules Specification
 
-Verified on 2026-12-11 against last commit 63cad61 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
+Verified on 2026-12-11 against last commit be326d5 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
 
 ---
 
@@ -45,9 +45,9 @@ Verified on 2026-12-11 against last commit 63cad61 (the commit hash refers to th
 | :--- | :--- | :--- | :--- |
 | `POST /api/orders` (`createOrder`) | `Customer` | Active products (`isActive: true`), sufficient `stock >= quantity` for all items | `status: "pending"`, `deliveryStage: "UNCLAIMED"`, `assignedAgent: null`, `claimedBy: null` |
 | `DELETE /api/orders/:id` (`deleteOrder`) | `Customer` (own order) | Atomic: `status: "pending"`, `deliveryStage: "UNCLAIMED"`, `assignedAgent: null`, `claimedBy: null` | `status: "cancelled"`, `cancelledAt`, `cancellationReason` |
-| `POST /api/deliveries/orders/:orderId/assign` (`assignOrder`) | `Business Owner` (order owner) | Non-terminal `status` (`409` if terminal); target user exists with `role === "Delivery Agent"` | `assignedAgent: agent._id`, `status: "assigned"` (`deliveryStage` unchanged) |
+| `POST /api/deliveries/orders/:orderId/assign` (`assignOrder`) | `Business Owner` (order owner) | Non-terminal `status` (`409` if terminal); target user exists with `role === "Delivery Agent"`, `status === "approved"`, and `isActive === true` (`400` otherwise) | `assignedAgent: agent._id`, `status: "assigned"` (`deliveryStage` unchanged) |
 | `POST /api/deliveries/orders/:orderId/claim` (`claimOrder`) | `Delivery Agent` | Non-terminal `status`; `assignedAgent` is `null` or same agent; active orders `< 10`; valid numeric GPS | `assignedAgent: userId`, `claimedBy: userId`, `claimedAt`, `status: "assigned"`, `deliveryStage: "TO_WAREHOUSE"` |
-| `POST /api/deliveries/bulk-claim` or `POST /api/deliveries/orders/:orderId/bulk-claim` (`bulkClaimOrders`) | `Delivery Agent` | Each order has `status: "pending"`, `deliveryStage: "UNCLAIMED"`, `assignedAgent: null`; active + batch `<= 10`; valid numeric GPS | `assignedAgent`, `claimedBy`, `claimedAt`, `batchId`, contiguous `sequenceOrder`, `status: "assigned"`, `deliveryStage: "TO_WAREHOUSE"` |
+| `POST /api/deliveries/bulk-claim` or `POST /api/deliveries/orders/:orderId/bulk-claim` (`bulkClaimOrders`) | `Delivery Agent` | Same-agent already-claimed anchor (`status: "assigned"`, `deliveryStage: "TO_WAREHOUSE"`, `batchId: null`) plus `>= 1` extras with `status: "pending"`, `deliveryStage: "UNCLAIMED"`, `assignedAgent: null`; active + new extras `<= 10`; valid numeric GPS | `assignedAgent`, `claimedBy`, `claimedAt`, unique `BD-...` `batchId`, contiguous `sequenceOrder: 1..K`, `status: "assigned"`, `deliveryStage: "TO_WAREHOUSE"` |
 | `POST /api/deliveries/orders/:orderId/accept` (`acceptOrder`) | `Delivery Agent` | Non-terminal `status`; active orders `< 10`. If active orders `=== 0`, claims directly; if `> 0`, returns `202` (`batchable: true`) when within `5 km` or `403` otherwise | Direct accept (`0` active): `assignedAgent: userId`, `status: "shipped"`, `shippedAt` |
 | `POST /api/deliveries/orders/:orderId/add-to-batch` (`addOrderToBatch`) | `Delivery Agent` | Non-terminal `status` (`409` if terminal); unassigned/unclaimed or assigned to same agent; active orders `< 10` | `assignedAgent: userId`, `status: "shipped"`, `shippedAt`, `batchId`, recomputed `sequenceOrder` |
 | `POST /api/deliveries/orders/:orderId/reached-warehouse` (`reachedWarehouse`) | Assigned/claiming `Delivery Agent` | Order matched by `assignedAgent` or `claimedBy`; non-terminal `status` (`409` if terminal); idempotent if already `TO_CUSTOMER`, `AT_CUSTOMER`, `OTP_REQUESTED`, or `DELIVERED` | `deliveryStage: "TO_CUSTOMER"`, `status: "shipped"`, `shippedAt` (if unset), snaps `agentLocation` to warehouse coords; advances non-terminal `batchId` siblings still in `UNCLAIMED`/`TO_WAREHOUSE` |
@@ -114,7 +114,7 @@ Endpoint: `DELETE /api/orders/:id` (requires `authenticateToken`).
 ### 3.4 Nearby Eligible Orders (`GET /api/deliveries/orders/:orderId/nearby`)
 
 - Restricted to `Delivery Agent` (`403`).
-- Finds candidate orders with `_id: { $ne: refOrder._id }`, `assignedAgent: null`, `claimedBy: null`, `status: { $nin: terminalStatuses }`. Skips candidates lacking valid numeric `deliveryAddress` coordinates.
+- Finds candidate orders with `_id: { $ne: refOrder._id }`, `status: "pending"`, `deliveryStage: "UNCLAIMED"`, `assignedAgent: null`, `claimedBy: null`. Skips candidates lacking valid numeric `deliveryAddress` coordinates.
 - **`isSameWarehouse` detection**: `true` if Haversine distance between `refOrder.pickupAddress` and candidate `pickupAddress` is `<= 0.05` km (50 meters), OR if both have non-empty `pickupAddress.fullAddress` matching case-insensitively after trimming.
 - **Distance calculation and cap**: Computes Haversine distance `dist` between `refOrder.deliveryAddress` and candidate `deliveryAddress` (falling back to pickup-to-pickup distance if reference drop-off coordinates are missing, or `0` if `Infinity`). Retains candidates with `dist <= 3.0` km, storing `distanceKm: Number(dist.toFixed(1))`.
 - **Sorting**: `isSameWarehouse` (`true` first), then ascending `distanceKm`.
@@ -127,21 +127,20 @@ Endpoint: `DELETE /api/orders/:id` (requires `authenticateToken`).
 ### 3.5 Bulk Claim (`POST /api/deliveries/bulk-claim` and `POST /api/deliveries/orders/:orderId/bulk-claim`)
 
 - Restricted to `Delivery Agent` (`403`). Requires non-empty `orderIds` array and valid numeric `latitude` / `longitude` (`400`).
-- Deduplicates `cleanIds` (stripping `deliv_` prefix) and pre-validates every matched order:
-  - Rejects terminal statuses (`400`), orders assigned to another agent (`409`), `o.status !== "pending"` (`400`), and `o.deliveryStage !== "UNCLAIMED" || o.assignedAgent` (`409`).
-- **Per-agent concurrency serialization**: Uses an in-process Promise chain (`bulkClaimLocks` `Map` keyed by `String(userId)`) so concurrent bulk-claim requests from the same agent execute sequentially.
-- **Pre-claim cap check**: Inside the lock, counts active orders (`assigned`, `shipped`, `out-for-delivery`). Rejects `403` if `activeCount >= BATCH_CAP` (`10`) or `activeCount + orders.length > BATCH_CAP`.
+- **Per-agent concurrency serialization**: Uses an in-process Promise chain (`bulkClaimLocks` `Map` keyed by `String(userId)`) acquired **before** `Order.find(...)` so concurrent bulk-claim requests from the same agent execute sequentially against fresh DB state.
+- Deduplicates `cleanIds` (stripping `deliv_` prefix, matching 24-hex ObjectIds via `isHexObjectId` plus `orderId` strings) and partitions matched orders into `anchorOrders` (already claimed by caller with `status === "assigned"`, `deliveryStage === "TO_WAREHOUSE"`, and `batchId == null`) and `claimableOrders` (`status === "pending"`, `deliveryStage === "UNCLAIMED"`, no agent). Requires at least one claimable extra (`400` if `claimableOrders.length === 0`); rejects terminal statuses (`400`), other agents (`409`), existing batch membership (`409`), or invalid stages/statuses (`400`/`409`).
+- **Pre-claim cap check**: Inside the lock, counts active orders (`assigned`, `shipped`, `out-for-delivery` — which already includes `anchorOrders`). Rejects `403` if `activeCount >= BATCH_CAP` (`10`) or `activeCount + claimableOrders.length > BATCH_CAP` (never double-counting anchors).
 - **Route sequencing (`computeRouteSequenceRoad`)**:
-  - Origin is `orders[0].pickupAddress` coordinates (if valid) or the agent's start GPS (`agentStart`).
+  - Origin is `[...anchorOrders, ...claimableOrders][0].pickupAddress` coordinates (if valid) or the agent's start GPS (`agentStart`).
   - If `stops.length > 1`, calls OSRM driving table API (`https://router.project-osrm.org/table/v1/driving/{coords}?annotations=distance`, 4000 ms timeout) and greedily selects nearest unvisited road-distance stop from current stop.
   - On OSRM failure, timeout, or non-`Ok` payload, falls back to Haversine nearest-neighbor (`computeRouteSequence`). Stops without valid delivery coordinates are appended at the end.
 - **Atomic claim loop and post-claim rollback cap guard**:
-  - Assigns `batchId = "BD-" + Date.now().toString().slice(-6)`.
-  - Claims each order individually via `Order.findOneAndUpdate` matching `{ _id: ord._id, assignedAgent: null, status: "pending", deliveryStage: "UNCLAIMED" }` with `{ returnDocument: "after" }`.
-  - Immediately after each won order, recounts the agent's active orders (`assigned`, `shipped`, `out-for-delivery`). If `currentActiveCount > BATCH_CAP` (`10`), rolls back that order to `{ assignedAgent: null, claimedBy: null, claimedAt: null, batchId: null, sequenceOrder: null, status: "pending", deliveryStage: "UNCLAIMED" }`, sets `capExceeded = true`, and stops claiming further orders.
+  - Generates a unique `batchId = "BD-" + timestampBase36 + "-" + randomHex4`.
+  - Claims each extra in `claimableOrders` first via `Order.findOneAndUpdate` matching `{ _id: ord._id, assignedAgent: null, status: "pending", deliveryStage: "UNCLAIMED" }` with `{ returnDocument: "after" }`.
+  - Immediately after each won order, recounts the agent's active orders (`assigned`, `shipped`, `out-for-delivery`). If `currentActiveCount > BATCH_CAP` (`10`), rolls back that order to `{ assignedAgent: null, claimedBy: null, claimedAt: null, batchId: null, sequenceOrder: null, status: "pending", deliveryStage: "UNCLAIMED", agentLocation: null-fields }`, sets `capExceeded = true`, and stops claiming further orders.
   - Creates `LocationUpdate` (`source: "agent-bulk-claim-gps"`) for each retained won order.
-- **All-lost / cap-exceeded handling**: If `wonOrders.length === 0`, returns `403` when `capExceeded` is true or `409` otherwise, without setting `User.agentStatus` to `"on-delivery"`.
-- **Contiguous `sequenceOrder` compaction**: If any won order has `sequenceOrder !== idx + 1` (due to mid-flight race loss on an earlier stop), updates `sequenceOrder` to contiguous `1..N`. Updates `User.agentStatus: "on-delivery"`. (Does not emit order notifications.)
+- **All-extras-lost / cap-exceeded protection**: If `wonNewOrders.length === 0`, returns `403` when `capExceeded` is true or `409` otherwise without modifying `anchorOrders` (so `anchorOrders` keep `batchId: null`) or setting `User.agentStatus`.
+- **Anchor batch attachment & contiguous `sequenceOrder` compaction**: Only after `wonNewOrders.length >= 1` does `bulkClaimOrders` atomically set `batchId`, `sequenceOrder`, `claimedBy`, and `agentLocation` on `anchorOrders` (`status: "assigned"`, `deliveryStage: "TO_WAREHOUSE"`, `batchId: null`), then compacts `sequenceOrder` to contiguous `1..K` across `[...wonAnchors, ...wonNewOrders]` sorted by route order and sets `User.agentStatus: "on-delivery"`. (Does not emit order notifications.)
 
 ### 3.6 Add Order to Batch (`POST /api/deliveries/orders/:orderId/add-to-batch`)
 
