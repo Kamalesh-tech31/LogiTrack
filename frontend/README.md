@@ -1,6 +1,6 @@
 # LogiTrack Frontend
 
-Verified on 2026-12-10 against last commit 3a778e3 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
+Verified on 2026-12-11 against last commit 63cad61 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
 
 Next.js `15.5.29` (App Router, React 19, TypeScript, Tailwind CSS v4) web interface for LogiTrack across Customer, Business Owner, Delivery Agent, and Admin workflows.
 
@@ -21,14 +21,14 @@ frontend/
 │   ├── terms/page.tsx                  # Terms of Service page
 │   ├── admin/                          # layout.tsx calls fetchAdminMe(); pages: /, /pending, /approved, /rejected (Owners & Drivers only)
 │   ├── owner/                          # /, /products, /products/add, /products/[id]/edit (read-only stock), /inventory, /inventory/restock (redirect), /orders, /delivery, /analytics, /profile (layout uses RoleGuard)
-│   ├── customer/                       # /, /products, /cart, /cart/checkout, /orders, /tracking, /analytics, /profile (layout uses RoleGuard)
+│   ├── customer/                       # /, /products, /products/[id], /cart, /cart/checkout, /orders, /tracking, /analytics, /profile (layout uses RoleGuard)
 │   └── delivery/                       # /dashboard, /deliveries, /tracking, /history, /earnings, /profile (layout uses RoleGuard)
 ├── components/
 │   ├── ui/                             # Kept primitives: button, card, dialog, dropdown-menu, input, label, separator, TruckLoader
 │   ├── common/                         # Navbar, Sidebar, DisclaimerModal, ProfileNotificationsCard, UniversalLocationPicker, LeafletMapPickerInner, RoleGuard, ChunkErrorRecovery, PasswordInput, account-deletion-dialog
 │   ├── admin/                          # AdminSidebar, AdminNavbar, StatsCards, PendingUserCard (side-by-side GSTIN/map/docs), ApprovedUserCard, RejectedUserCard, AdminLocationMapInner
 │   ├── owner/                          # Topbar, Sidebar, DashboardCard, DeliveryTable
-│   ├── customer/                       # header, sidebar, cancel-order-modal, order-success-modal, order-completion-pill, home-address-prompt, TwoStageDeliveryMap*, CheckoutMapPreview*
+│   ├── customer/                       # header, sidebar, ProductQuickViewModal, cancel-order-modal, order-success-modal, order-completion-pill, home-address-prompt, TwoStageDeliveryMap*, CheckoutMapPreview*
 │   ├── delivery/                       # DeliveryCard, BulkDeliveryCard, ClaimLocationModal, NearbyBulkModal, BulkTwoStageDeliveryMap*, MapLocationPicker*, StatsCard, StatusBadge, deliveryData
 │   └── landing/                        # VehicleAnimation
 ├── lib/
@@ -85,7 +85,7 @@ NEXT_PUBLIC_API_URL=http://localhost:8000
 
 Run from `frontend/`:
 - `npm run dev` — starts Next.js development server (`http://localhost:3000`)
-- `npm run build` — runs `next build --no-lint` (produces 38 static pages / 36 route entries)
+- `npm run build` — runs `next build --no-lint` (produces 38 static pages across 37 route entries: 35 static + 2 dynamic `/customer/products/[id]` & `/owner/products/[id]/edit`)
 - `npm start` — starts production Next.js server
 - `npm run check:case` — runs `node scripts/check-import-case.mjs` (verifies exact on-disk import casing across `app/`, `components/`, `lib/`)
 - `npm run lint` — runs `eslint .`

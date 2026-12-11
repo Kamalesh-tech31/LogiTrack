@@ -1,6 +1,6 @@
 # LogiTrack
 
-Verified on 2026-12-10 against last commit 3a778e3 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
+Verified on 2026-12-11 against last commit 63cad61 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
 
 > **Student Project Disclaimer:** LogiTrack is a student project built for learning and demonstration. Do not upload real government ID documents or real payment details.
 
@@ -12,7 +12,7 @@ LogiTrack is a full-stack supply chain, inventory, order fulfillment, and last-m
 
 | Role | Entry Route | Implemented Capabilities |
 | :--- | :--- | :--- |
-| **Customer** | `/customer` | Browse active in-stock products (`/customer/products`), manage stock-clamped cart (`/customer/cart`), place orders with atomic stock reservation & address geocoding (`/customer/cart/checkout`), cancel own `pending` / `UNCLAIMED` orders (`/customer/orders`), track two-stage live deliveries (`/customer/tracking`), view spending analytics (`/customer/analytics`), manage profile / password / soft-delete account (`/customer/profile`). |
+| **Customer** | `/customer` | View dashboard KPIs (`Total Spent` from delivered/completed orders, `Total Orders`, `In Progress`, `Delivered`), focus-refresh & clickable featured products, search/filter/sort/paginate the marketplace (`/customer/products`) with Quick View modal (`ProductQuickViewModal`), inspect product pages with related items (`/customer/products/[id]`), manage stock-clamped cart (`/customer/cart`), place orders (`/customer/cart/checkout`), cancel own `pending` / `UNCLAIMED` orders (`/customer/orders`), track deliveries (`/customer/tracking`), view analytics (`/customer/analytics`), manage profile & notifications (`/customer/profile`). |
 | **Business Owner** | `/owner` | Manage product catalog (`/owner/products`, `/owner/products/add`, `/owner/products/[id]/edit`) with Cloudinary image uploads and SKU generation, manage stock via atomic `/restock` & `/adjust` dialogs with audit history (`/owner/inventory`), review incoming orders (`/owner/orders`), monitor delivery dispatches & field couriers (`/owner/delivery`), view revenue & stock analytics (`/owner/analytics`). |
 | **Delivery Agent** | `/delivery/dashboard` | Browse & claim individual pending orders (`claimOrder`, GPS-gated) or nearby batchable orders up to `BATCH_CAP = 10` (`bulkClaimOrders` with OSRM/Haversine stop sequencing, `/delivery/deliveries`), stream browser GPS telemetry & advance two-stage fulfillment (`TO_WAREHOUSE` -> `TO_CUSTOMER` -> `AT_CUSTOMER` -> `OTP_REQUESTED` -> `DELIVERED`, `/delivery/tracking`), verify 6-digit customer handover OTP, view completed history (`/delivery/history`) and calculated earnings (`/delivery/earnings`). |
 | **Admin** | `/admin` | OTP-only login via `/register` using a Gmail account with `role: "Admin"` and `status: "approved"` in MongoDB. View Business Owner and Delivery Agent metrics (`/admin`), inspect side-by-side GSTIN format/check-digit indicators, warehouse pin, and KYC documents (`/admin/pending`), approve/reject individual documents, warehouse locations, and accounts (`/admin/approved`, `/admin/rejected`). Customers are auto-approved and excluded from admin KYC queues. |
@@ -24,12 +24,12 @@ LogiTrack is a full-stack supply chain, inventory, order fulfillment, and last-m
 ## Architecture Overview
 
 - **Frontend (`/frontend`)**: Next.js 15.5.29 App Router SPA communicating with the backend REST API through a single fetch client (`frontend/lib/api.ts`, `apiRequest`) using `Authorization: Bearer <token>` JWT headers stored in browser `localStorage`. Interactive maps use Leaflet (`react-leaflet`) dynamically imported (`next/dynamic` with `ssr: false`) via `*Inner.tsx` components.
-- **Backend (`/backend`)**: Express `app` constructed in `backend/src/app.js` (CORS, Helmet, `1mb` JSON/urlencoded body parsers, 11 `express-rate-limit` tiers, request logger, 13 `/api/*` route groups + `/health` + `/`, 404 handler, and centralized JSON error handler) and booted by `backend/src/server.js` (`dotenv`, MongoDB connection, `app.listen`).
+- **Backend (`/backend`)**: Express `app` constructed in `backend/src/app.js` (CORS, Helmet, `1mb` JSON/urlencoded body parsers, 12 `express-rate-limit` tiers, request logger, 13 `/api/*` route groups + `/health` + `/`, 404 handler, and centralized JSON error handler) and booted by `backend/src/server.js` (`dotenv`, MongoDB connection, `app.listen`).
 - **External Integrations**: MongoDB / Atlas (persistence), Cloudinary (KYC documents & product media), Brevo SMTP (`smtp-relay.brevo.com:2525` for registration/admin OTPs, KYC approval/rejection emails, and delivery handover OTPs, with Gmail/generic SMTP fallback only in `deliveryOtpService.js`), Geoapify & OpenStreetMap Nominatim (geocoding), OpenStreetMap tiles (maps), and OSRM (road-distance route sequencing with Haversine fallback).
 
 Detailed documentation:
 - [Architecture and Mermaid Diagrams](docs/architecture.md)
-- [REST API Reference (65 Endpoints)](docs/api.md)
+- [REST API Reference (67 Endpoints)](docs/api.md)
 - [Business Rules and State Transitions](docs/business-rules.md)
 - [Security Posture, Audit History, and Limitations](docs/security.md)
 - [Developer Guide and Fragile Areas](docs/dev-guide.md)
@@ -52,7 +52,7 @@ Detailed documentation:
 LogiTrack/
 ├── README.md
 ├── docs/
-│   ├── api.md                     # Complete 65-endpoint API reference
+│   ├── api.md                     # Complete 67-endpoint API reference
 │   ├── architecture.md            # System context, lifecycle, sequence Mermaid diagrams
 │   ├── business-rules.md          # Order lifecycle, claiming, stock, KYC, rate limits
 │   ├── dev-guide.md               # Conventions, testing, fragile areas
@@ -178,11 +178,11 @@ All variables observed in `backend/.env.example`, `frontend/.env.example`, and `
 ### Backend Scripts (`cd backend`)
 - `npm start` — `node src/server.js` (production server)
 - `npm run dev` — `nodemon src/server.js` (dev reload server)
-- `npm test` — `jest --runInBand` (11 suites / 89 isolated tests using `mongodb-memory-server`)
+- `npm test` — `jest --runInBand` (12 suites / 101 isolated tests using `mongodb-memory-server`)
 
 ### Frontend Scripts (`cd frontend`)
 - `npm run dev` — `next dev`
-- `npm run build` — `next build --no-lint` (38 static pages / 36 routes)
+- `npm run build` — `next build --no-lint` (38 static pages generated across 37 routes: 35 static, 2 dynamic)
 - `npm start` — `next start`
 - `npm run check:case` — `node scripts/check-import-case.mjs` (import path casing verification)
 - `npm run lint` — `eslint .` (currently fails on ESLint 9 config mismatch; see Limitations)
@@ -200,12 +200,12 @@ Admins sign in without a password via Gmail OTP on `/register` (password logins 
 
 ## Testing
 
-- **Backend Integration and Unit Suites** (verified 11/11 suites, 89/89 tests passing against `mongodb-memory-server`; never loads `.env` or touches Atlas):
+- **Backend Integration and Unit Suites** (verified 12/12 suites, 101/101 tests passing against `mongodb-memory-server`; never loads `.env` or touches Atlas):
   ```powershell
   cd C:\Users\Digit\LogiTrack\backend
   npm test
   ```
-- **Frontend TypeScript, Case Check, and Production Build** (verified 0 TypeScript errors, 0 case mismatches, and 38/38 generated static pages across 36 routes):
+- **Frontend TypeScript, Case Check, and Production Build** (verified 0 TypeScript errors, 0 case mismatches, and 38/38 generated static pages across 37 routes):
   ```powershell
   cd C:\Users\Digit\LogiTrack\frontend
   npx.cmd tsc --noEmit
@@ -217,7 +217,7 @@ Admins sign in without a password via Gmail OTP on `/register` (password logins 
 
 ## Security Summary
 
-- **Applied Hardening**: Helmet headers, `trust proxy` explicit configuration, 12 per-IP/per-user rate limiters, 1 MB JSON/urlencoded limits, Multer memory storage + magic-byte signature validation (`validateUpload.js`), strict `authenticateAdmin` gate, constant-time `login` (`bcrypt.compare` before account status checks) with `authenticateTokenAllowUnapproved` scoped only to `GET /api/auth/me`, field allowlists + Cloudinary/URL validation on product & profile writes, separated `/api/auth/me` vs. `/api/auth/me/kyc` (409 active-order lock + admin re-review reset), `isBusinessOwner` gate on `GET /api/orders/business`, `KYC_MANAGED_ROLES` gate on `rejectUser`, atomic order creation stock decrement (`$gte`) + `rollbackReservedItems`, atomic customer `deleteOrder` cancellation, atomic `cancelOpenOrders` stock restoration on account deletion (`pending`/`processing`/`assigned`), cancelled-order accounting exclusions & terminal delivery guards, atomic `approveUser` KYC doc + warehouse gate, atomic per-order `bulkClaimOrders` with per-agent mutex & `BATCH_CAP = 10` enforcement, atomic inventory restock/adjust with unified `stock <= minStock` threshold, GSTIN format + Luhn mod-36 admin aid, unified `User`-only delivery agent fleet queries, `RoleGuard` + centralized `localStorage` session clearing on `401` (`403` unapproved redirect), and `npm audit --omit=dev` clean on backend (`0` vulnerabilities; `2` advisories remain in frontend `next@15.5.29` / nested `postcss@8.4.31`).
+- **Applied Hardening**: Helmet headers, `trust proxy` explicit configuration, 12 per-IP/per-user rate limiters, 1 MB JSON/urlencoded limits, Multer memory storage + magic-byte signature validation (`validateUpload.js`), strict `authenticateAdmin` gate, constant-time `login` (`bcrypt.compare` before account status checks) with `authenticateTokenAllowUnapproved` scoped only to `GET /api/auth/me`, field allowlists + Cloudinary/URL validation on product & profile writes, separated `/api/auth/me` vs. `/api/auth/me/kyc` (409 active-order lock + admin re-review reset), hardened public marketplace filters/bounds & `sellerName` sanitization stripping `ownerId` internals (`GET /api/customer/products*`), `isBusinessOwner` gate on `GET /api/orders/business`, `KYC_MANAGED_ROLES` gate on `rejectUser`, atomic order creation stock decrement (`$gte`) + `rollbackReservedItems`, atomic customer `deleteOrder` cancellation, atomic `cancelOpenOrders` stock restoration on account deletion (`pending`/`processing`/`assigned`), cancelled-order accounting exclusions & terminal delivery guards, atomic `approveUser` KYC doc + warehouse gate, atomic per-order `bulkClaimOrders` with per-agent mutex & `BATCH_CAP = 10` enforcement, atomic inventory restock/adjust with unified `stock <= minStock` threshold, GSTIN format + Luhn mod-36 admin aid, unified `User`-only delivery agent fleet queries, `RoleGuard` + centralized `localStorage` session clearing on `401` (`403` unapproved redirect), and `npm audit --omit=dev` clean on backend (`0` vulnerabilities; `2` advisories remain in frontend `next@15.5.29` / nested `postcss@8.4.31`).
 - See [docs/security.md](docs/security.md) for full details and commit history.
 
 ---

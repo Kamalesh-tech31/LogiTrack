@@ -1,6 +1,6 @@
 # LogiTrack Security Posture and Audit Report
 
-Verified on 2026-12-10 against last commit 3a778e3 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
+Verified on 2026-12-11 against last commit 63cad61 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
 
 > Academic / Demonstration Notice: LogiTrack is a student demonstration project (as disclosed on `/`, `/register`, and `/privacy`). Users are explicitly warned not to upload real government identity documents or real payment details.
 
@@ -51,6 +51,9 @@ Verified on 2026-12-10 against last commit 3a778e3 (the commit hash refers to th
   - Split `PUT /api/auth/me` (personal allowlist: `fullName`, optional 10-15 digit `phone`, `businessName`, `defaultAddress` with `latitude: null`/`longitude: null` tolerance, and non-Owner `businessAddress`; `400 "Use /api/auth/me/kyc"` for Owner/Agent KYC keys including `gstin`) from `PUT /api/auth/me/kyc` (`requireKycRole`, `profileKycUploadLimiter`, `documentUpload`, `validateUploadedFiles`, `409` active-order lock before `uploadToCloudinary`, required `fullAddress` on warehouse updates with full field reset, role document upload, and `status = "pending"` admin re-review reset).
   - Updated `frontend/lib/api.ts`, `frontend/lib/session.ts` (`handleAccountNotApproved`), and `checkout/page.tsx` so HTTP `403` `"Account not approved"` redirects to `/awaiting_approval` without clearing tokens or looping on public pages.
   - Enforced `409` terminal-status guards across `reachedWarehouse`, `reachedCustomer`, `assignOrder`, `addOrderToBatch`, and `updateDeliveryStatus` (with `"cancelled"` removed from targets), handled closed orders before standby in `deliveryTrackingController.js`, excluded `cancelled`/`failed`/`returned` from customer analytics volume, and restricted revenue/spending/earnings totals strictly to `delivered`/`completed`.
+- **Customer Header Parity, Public Marketplace Hardening & Seller Privacy (Round 6)**:
+  - Matched `CustomerHeader` (`frontend/components/customer/header.tsx`) to `Topbar`/`Navbar` (`getInitials`, hydration-safe `logitrack:user-updated` sync, `/customer/profile` avatar link), moved `<ProfileNotificationsCard />` onto `/customer/profile`, and added `min-w-0` to collapsed `AccountDeletionDialog` in `customer/sidebar.tsx`.
+  - Hardened `GET /api/customer/products`, `/categories`, and `/:id`: strict query allowlisting, `100`-char capped regex-escaped `q`, `400` rejection of non-numeric/negative/`-0`/Express-5 bracket/operator prices, `1..48` limit & `1..100000` page bounds, `isActive: true` + `deletedAt` null/absent visibility filtering with identical `404` enumeration parity, safe `sellerName` projection stripping raw `ownerId` internals/PII, and 4 explicit ESR indexes on `ProductSchema`.
 
 ---
 
@@ -100,6 +103,7 @@ The following gaps and limitations remain in the verified codebase and are docum
    - `updateDeliveryStatus` (`PATCH /api/deliveries/:id/status`) saves an in-memory `Order` copy after `verifyDeliveryOtp` persists its own instance, and `deliveryController.assignOrder` (`POST /api/deliveries/orders/:orderId/assign`) looks up `role: "Delivery Agent"` without checking `status === "approved"` or `isActive: true` (whereas `GET /api/delivery-agents` filters to approved active drivers only).
 9. **`approveUser` Non-KYC Role Compatibility (`adminController.js`)**:
    - While `rejectUser` enforces `KYC_MANAGED_ROLES` (`Business Owner`, `Delivery Agent`), `approveUser` (`PATCH /api/admin/approve/:id`) still permits approving other existing user records when called with their ID for backward contract compatibility.
-10. **`/forgot-password` UI Stub and Non-Production `devOtp` Exposure**:
+10. **`/forgot-password` UI Stub, Non-Production `devOtp` Exposure, and Marketplace Description Regex Scan**:
     - `frontend/app/forgot-password/page.tsx` is a UI-only stub with no backend password-reset endpoint (only authenticated `PUT /api/auth/me/password` exists).
     - `deliveryOtpService.js` includes plaintext `devOtp` in JSON responses whenever `process.env.NODE_ENV !== "production"`; deployments must explicitly set `NODE_ENV=production`.
+    - `GET /api/customer/products` search (`q`, regex-escaped and capped at `100` chars) matches across `description`, `name`, and `category` using an unindexed case-insensitive regex evaluated over the already-filtered active/non-deleted (plus category/price/stock) set so substring search works cleanly without ReDoS.

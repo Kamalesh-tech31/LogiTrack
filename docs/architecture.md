@@ -1,6 +1,6 @@
 # LogiTrack System Architecture
 
-Verified on 2026-12-10 against last commit 3a778e3 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
+Verified on 2026-12-11 against last commit 63cad61 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
 
 ---
 
@@ -243,7 +243,7 @@ sequenceDiagram
 | :--- | :--- | :--- |
 | `/health`, `/` | Public (`globalLimiter` skips `/health`) | Liveness probe and uptime metadata |
 | `/api/auth` | Public OTP/login/register (rate-limited); `authenticateTokenAllowUnapproved` on `GET /me`; `authenticateToken` (`status === "approved"`) on `PUT /me`, `PUT /me/kyc`, `PUT /me/password`, `DELETE /account` | Gmail OTP verification, registration + Multer/Cloudinary KYC upload, password-first login, separated personal vs. KYC-re-review profile updates, soft account deletion (`F1`) |
-| `/api/customer/products` | Public | Active in-stock catalog listing and active product detail lookup |
+| `/api/customer/products` | Public | Filtered/sorted/paginated active product catalog, category counts (`/categories`), and `:id` detail with `sellerName` (`ownerId` stripped) & `related` (`<= 6`) |
 | `/api/customer/orders` | `authenticateToken` | Customer-scoped order summary and detail lookup |
 | `/api/delivery` | `authenticateToken` + relationship check | Customer/Owner/Agent two-stage delivery tracking (`getDeliveryByOrderId`) |
 | `/api/customer/analytics` | `authenticateToken` | 6-month customer order and spend summary |

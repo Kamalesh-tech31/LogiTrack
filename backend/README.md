@@ -1,6 +1,6 @@
 # LogiTrack Backend
 
-Verified on 2026-12-10 against last commit 3a778e3 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
+Verified on 2026-12-11 against last commit 63cad61 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
 
 Node.js (`CommonJS`), Express 5, and Mongoose 9 REST API server powering authentication, OTP registration & admin access, owner catalog & inventory management, customer ordering & tracking, last-mile driver dispatch & OTP handover, analytics, and KYC verification.
 
@@ -16,13 +16,13 @@ Node.js (`CommonJS`), Express 5, and Mongoose 9 REST API server powering authent
 
 ## Route Inventory Summary
 
-66 endpoints are registered in `backend/src/app.js`. See [../docs/api.md](../docs/api.md) for complete per-endpoint request/response schemas and auth rules.
+67 endpoints are registered in `backend/src/app.js`. See [../docs/api.md](../docs/api.md) for complete per-endpoint request/response schemas and auth rules.
 
 | Mount Prefix | Router Module | Endpoints | Primary Roles |
 | :--- | :--- | :--- | :--- |
 | `/health`, `/` | `src/app.js` | 2 | Public |
 | `/api/auth` | `src/routes/authRoutes.js` | 9 | Public (`register`, `login`, OTP) & Authenticated (`me`, `me/kyc`, `password`, `account`) |
-| `/api/customer/products` | `src/routes/customerProductRoutes.js` | 2 | Public |
+| `/api/customer/products` | `src/routes/customerProductRoutes.js` | 3 | Public (`GET /` search/filter/paginate, `GET /categories`, `GET /:id` detail + related) |
 | `/api/customer/orders` | `src/routes/customerOrderRoutes.js` | 2 | Authenticated (scoped by `customerId`) |
 | `/api/delivery` | `src/routes/deliveryTrackingRoutes.js` | 1 | Customer, Owner, or Assigned Agent (per-order match; 404 otherwise) |
 | `/api/customer/analytics` | `src/routes/customerAnalyticsRoutes.js` | 1 | Authenticated (scoped by `customerId`) |
@@ -53,7 +53,7 @@ Node.js (`CommonJS`), Express 5, and Mongoose 9 REST API server powering authent
 | :--- | :--- | :--- |
 | `User` | `User.js` | `email` (`unique`), `password`, `role` (`Business Owner`, `Delivery Agent`, `Customer`, `Admin`), `status` (`pending`, `approved`, `rejected`; Customer auto-approved via `pre("save")` hook), `gstNumber`, `warehouseAddress`, `defaultAddress`, `documents` (`aadhaar`, `gstCertificate`, `shopLicense`, `drivingLicense`), `isActive`, `agentStatus`, `deletedAt`. |
 | `Order` | `Order.js` | `orderId` (`unique`, `index`), `customerId`, `ownerId`, `items`, `totalPrice`, `pickupAddress`, `deliveryAddress`, `status` (10-state enum), `deliveryStage` (7-stage enum), `assignedAgent`, `claimedBy`, `batchId`, `sequenceOrder`, `agentLocation`, `customerVerified`, `deliveryOtp` (`codeHash`, `expiresAt`, `attempts`), `cancelledAt`, `cancellationReason`. |
-| `Product` | `product.js` | Note lowercase filename `product.js`. `ownerId`, `name`, `description`, `price`, `images`, `category`, `sku` (`index`), `stock`, `minStock` (default `5`), `isActive`, `deletedAt`. |
+| `Product` | `product.js` | Note lowercase filename `product.js`. `ownerId`, `name`, `description`, `price`, `images`, `category`, `sku` (`index`), `stock`, `minStock` (default `5`), `isActive`, `deletedAt`; plus 4 compound marketplace indexes (`isActive`+`deletedAt` with `createdAt`+`stock`, `category`+`createdAt`+`stock`, `price`+`stock`, `name`). |
 | `InventoryHistory` | `InventoryHistory.js` | `ownerId`, `productId`, `productName`, `type` (`restock`, `adjustment`, `legacy`), `action`, `quantity`, `previousStock`, `newStock`, `note`, `details`, `timestamp`. |
 | `Notification` | `Notification.js` | `recipient`, `recipientRole`, `type`, `title`, `message`, `orderId`, `orderCode`, `metadata`, `isRead`, TTL index `{ createdAt: 1 }` expiring after `86400`s (24h). |
 | `RegistrationOtp` | `RegistrationOtp.js` | `email` (`index`), `otp` (bcrypt hash), `expiresAt`, `verified`, `usedAt`, `attempts`, `resendCount`, `lastSentAt`, `resendWindowStart`, `registrationTokenHash`, TTL index `{ expiresAt: 1 }` (`expireAfterSeconds: 0`). |
@@ -111,4 +111,4 @@ Node.js (`CommonJS`), Express 5, and Mongoose 9 REST API server powering authent
   - `npm test` — runs `jest --runInBand`
 - Automated Test Suite (`backend/tests/`, `jest.config.js`):
   - Uses `mongodb-memory-server` and `supertest(src/app.js)` with isolated test env vars in `tests/env.js` and `tests/setup.js` — never loads `.env` and never connects to MongoDB Atlas.
-  - Suites (11 suites, 89 passing tests): `characterization.test.js`, `fixes.test.js`, `inventory.test.js`, `gstin.test.js`, `batch7.test.js`, `batch8.test.js`, `mailfrom.test.js`, `batch9.test.js`, `case-sensitivity.test.js`, `featureB.test.js` (personal vs KYC split, 409 lock, admin re-review), and `featureC.test.js` (cancelled-order accounting exclusions & terminal delivery guards).
+  - Suites (12 suites, 101 passing tests): `characterization.test.js`, `fixes.test.js`, `inventory.test.js`, `gstin.test.js`, `batch7.test.js`, `batch8.test.js`, `mailfrom.test.js`, `batch9.test.js`, `case-sensitivity.test.js`, `featureB.test.js`, `featureC.test.js`, and `round6.test.js` (public customer marketplace queries/indexes, categories, `/:id` detail + `related`, and seller privacy).

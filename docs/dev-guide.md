@@ -1,6 +1,6 @@
 # LogiTrack Developer Guide
 
-Verified on 2026-12-10 against last commit 3a778e3 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
+Verified on 2026-12-11 against last commit 63cad61 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
 
 ---
 
@@ -88,7 +88,7 @@ Run commands inside `C:\Users\Digit\LogiTrack\frontend`. (On Windows PowerShell 
   cd C:\Users\Digit\LogiTrack\frontend
   npm.cmd run build
   ```
-  Executes `next build --no-lint` (produces 36 static pages / 34 route entries after removing `/owner/delivery/add`, and `next.config.mjs` sets `eslint: { ignoreDuringBuilds: true }` and `images: { unoptimized: true }`).
+  Executes `next build --no-lint` (produces `38/38` static pre-rendered pages across `37` route entries: `35` static routes plus `2` dynamic routes `/customer/products/[id]` and `/owner/products/[id]/edit`, with `eslint: { ignoreDuringBuilds: true }` and `images: { unoptimized: true }`).
 
 - **Import Case-Sensitivity Check (Linux Deploy Safety)**:
   ```powershell
@@ -112,7 +112,7 @@ npm.cmd test
 ```
 
 - **How `jest.config.js` isolates tests**:
-  - `scripts.test` in `backend/package.json` runs `jest --runInBand` (`11` suites, `89` tests passing across `characterization.test.js`, `fixes.test.js`, `inventory.test.js`, `gstin.test.js`, `batch7.test.js`, `batch8.test.js`, `mailfrom.test.js`, `batch9.test.js`, `case-sensitivity.test.js`, `featureB.test.js`, and `featureC.test.js`).
+  - `scripts.test` in `backend/package.json` runs `jest --runInBand` (`12` suites, `101` tests passing across `characterization.test.js`, `fixes.test.js`, `inventory.test.js`, `gstin.test.js`, `batch7.test.js`, `batch8.test.js`, `mailfrom.test.js`, `batch9.test.js`, `case-sensitivity.test.js`, `featureB.test.js`, `featureC.test.js`, and `round6.test.js`).
   - `backend/jest.config.js` configures `testEnvironment: "node"`, `testMatch: ["<rootDir>/tests/**/*.test.js"]`, `testTimeout: 30000`, `clearMocks: true`, `setupFiles: ["<rootDir>/tests/env.js"]`, and `setupFilesAfterEnv: ["<rootDir>/tests/setup.js"]`.
   - `tests/env.js` runs before any app/model import: sets `NODE_ENV="test"`, sets an ephemeral `JWT_SECRET`, raises rate-limit max thresholds, sets dummy SMTP vars, and runs `delete process.env.MONGO_URI; delete process.env.MONGODB_URI;`.
   - `tests/setup.js` mocks `nodemailer`, starts an isolated in-memory `MongoMemoryServer`, asserts the connection URI starts with `mongodb://127.0.0.1` or `mongodb://localhost` (and never `mongodb+srv://`), deletes all collection documents in `beforeEach`, and disconnects/stops MongoMemoryServer in `afterAll`.

@@ -1,8 +1,8 @@
 # LogiTrack REST API Reference
 
-Verified on 2026-12-10 against last commit 3a778e3 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
+Verified on 2026-12-11 against last commit 63cad61 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
 
-Base application builder: `backend/src/app.js` (started by `backend/src/server.js`, default `PORT=8000` in `.env.example` or `5000` fallback in code). All 66 registered Express routes are documented below.
+Base application builder: `backend/src/app.js` (started by `backend/src/server.js`, default `PORT=8000` in `.env.example` or `5000` fallback in code). All 67 registered Express routes are documented below.
 
 ---
 
@@ -59,14 +59,15 @@ Router: `backend/src/routes/authRoutes.js` | Controller: `backend/src/controller
 
 ---
 
-## 3. Customer Products, Orders, Tracking, and Analytics (`/api/customer/*`, `/api/delivery/*` - 6 Endpoints)
+## 3. Customer Products, Orders, Tracking, and Analytics (`/api/customer/*`, `/api/delivery/*` - 7 Endpoints)
 
 Routers: `customerProductRoutes.js`, `customerOrderRoutes.js`, `deliveryTrackingRoutes.js`, `customerAnalyticsRoutes.js`.
 
 | Method | Path | Auth | Role Requirement | Request Summary | Response Summary |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `GET` | `/api/customer/products` | `Public` | None | None. | `200`: Array of active in-stock `Product` documents (`isActive: true`, `stock > 0`), sorted by `createdAt` desc. |
-| `GET` | `/api/customer/products/:id` | `Public` | None | Path param: `id` (Product Mongo ObjectId). | `200`: `Product` document (`isActive: true`). `404` invalid ObjectId or product not found/inactive. |
+| `GET` | `/api/customer/products` | `Public` | None | Allowlisted query params (unknown params ignored): `q` (`<= 100` chars, escaped case-insensitive regex over `name`, `description`, `category`; unindexed regex limited to filtered set), `category` (`<= 100` chars, `"general"` reconciles `general`/blank/`null`/missing), `minPrice`/`maxPrice` (`400` on non-numeric, negative, `-0`, array, or Express 5 bracket/operator objects; empty page if `minPrice > maxPrice`), `inStock` (`true` filters `stock > 0`), `sort` (`newest`, `price_asc`, `price_desc`, `name`), `page` (`1..100000`), `limit` (`1..48`, default `12`). | `200`: `{ items, total, page, pages, limit }` (no `"data"` wrapper) of active non-deleted `Product` items (`isActive: true`, `deletedAt` null/absent), with safe derived `sellerName` (`ownerId` stripped). |
+| `GET` | `/api/customer/products/categories` | `Public` | None | Optional query `inStock=true`. Mounted before `/:id`. Aggregates trimmed non-empty categories (blank/null mapped to `"general"`, merged case-insensitively) across active non-deleted products. | `200`: `{ categories: Array<{ category, count }>, totalProducts }`. |
+| `GET` | `/api/customer/products/:id` | `Public` | None | Path param: `id` (Product Mongo ObjectId). Active, non-deleted products only (`stock: 0` permitted when active). | `200`: Full public `Product` object (`sellerName` included, `ownerId` stripped) plus `related` (up to `6` newest same-category active non-deleted items excluding self). `404`: `{ message: "Product not found" }` (identical for invalid ID, missing, inactive, or deleted). |
 | `GET` | `/api/customer/orders` | `authenticateToken (JWT)` | Authenticated user (`customerId = req.user.id` ownership filter). | Bearer JWT. Optional query: `search` (case-insensitive substring match against `customerName` or populated `items.product.name`/`title`). | `200`: `{ success: true, data: Array<{ id, orderId, customer, amount, status, date, cancelledAt, cancellationReason, items }> }` (maps `"completed"` to `"delivered"`). `401` unauthorized. |
 | `GET` | `/api/customer/orders/:id` | `authenticateToken (JWT)` | Authenticated user (`customerId = req.user.id` ownership filter). | Bearer JWT. Path param: `id` (Order `_id`). | `200`: Populated `Order` document (`items.product`). `404` if not found or owned by another user. |
 | `GET` | `/api/delivery/order/:orderId` | `authenticateToken (JWT)` | Order `customerId`, `ownerId`, or `assignedAgent` (`404` for all other callers). | Bearer JWT. Path param: `orderId` (Mongo `_id` or `ORD-...`; strips leading `deliv_`, `track_`, `#`). | `200`: Closed payload (`status`: `"cancelled"`/`"failed"`/`"returned"`, `cancelledAt`, `cancellationReason`, `origin: null`, `destination: null`, `waypoints: []`), or standby payload (`isClaimed: false`, `status: "pending"`, `deliveryStage: "UNCLAIMED"`) when unclaimed, or full two-stage payload (`isClaimed: true`, `_id: "deliv_..."`, `deliveryStage`, `customerVerified`, `hasActiveOtp`, `agent`, `agentLocation`, `origin`, `destination`, `currentPosition`, `order`, `estimatedDelivery`, `waypoints`). `404` if missing or caller unrelated. |

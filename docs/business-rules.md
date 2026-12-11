@@ -1,6 +1,6 @@
 # LogiTrack Business Rules Specification
 
-Verified on 2026-12-10 against last commit 3a778e3 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
+Verified on 2026-12-11 against last commit 63cad61 (the commit hash refers to the last commit; the working tree contained uncommitted changes when verified).
 
 ---
 
@@ -232,6 +232,13 @@ Endpoint: `DELETE /api/orders/:id` (requires `authenticateToken`).
   - `frontend/app/owner/page.tsx` (`lowStockItems` uses `isLowStock(p.stock, p.minStock)`).
   - `frontend/app/owner/inventory/page.tsx` (`lowStockCount` KPI and `"Low Stock"` table badge use `item.stock > 0 && isLowStock(item.stock, item.minStock)`).
   - `frontend/app/owner/products/page.tsx` (status badge uses `isLowStock(stock, minStock)`).
+  - `frontend/app/customer/page.tsx`, `frontend/app/customer/products/page.tsx`, `frontend/components/customer/ProductQuickViewModal.tsx`, and `frontend/app/customer/products/[id]/page.tsx` (`"Out of stock"` disabled when `stock <= 0`, `"Only N left"` when `0 < stock <= (minStock ?? 5)`, `"In stock"` otherwise).
+
+### 5.6 Customer Marketplace Visibility, Indexes, and Privacy (`customerProductController.js`, `product.js`)
+
+- **Visibility rule**: Public customer product routes (`/api/customer/products`, `/categories`, `/:id`) filter strictly on the product's own `isActive: true` and `deletedAt` null/absent (`PUBLIC_PRODUCT_FILTER`). Listing omits `stock: { $gt: 0 }` unless `?inStock=true` is passed; detail `GET /:id` returns sold-out active items (`stock: 0`) so direct links and cart stock checks work cleanly.
+- **Privacy & no invented attributes**: `ownerId` is populated strictly with `"businessName fullName warehouseAddress.businessName"`, mapped into `sellerName` (`string | null`), and deleted from JSON responses on both listing and detail/`:id` `related` results so zero internal owner IDs or PII leak. Unsupported product attributes (ratings, reviews, wishlists, discounts) are never invented or returned.
+- **Query safety, limits & indexes**: `GET /api/customer/products` allowlists `q`, `category`, `minPrice`, `maxPrice`, `inStock`, `sort` (`newest`, `price_asc`, `price_desc`, `name`), `page` (`1..100000`), and `limit` (`1..48`). Non-numeric, negative, `-0`, or non-string `minPrice`/`maxPrice` values fail with `400`; `minPrice > maxPrice` returns `{ items: [], total: 0, page: 1, pages: 0, limit }`. Search (`q <= 100` chars) uses escaped case-insensitive regex over `name`, `description`, and `category` (bounded by the filtered query set; unindexed on `description`). `backend/src/models/product.js` defines `{ sku: 1 }` plus 4 compound marketplace indexes: `{ isActive: 1, deletedAt: 1, createdAt: -1, stock: 1 }`, `{ isActive: 1, deletedAt: 1, category: 1, createdAt: -1, stock: 1 }`, `{ isActive: 1, deletedAt: 1, price: 1, stock: 1 }`, and `{ isActive: 1, deletedAt: 1, name: 1 }`.
 
 ---
 
