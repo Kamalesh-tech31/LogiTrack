@@ -13,6 +13,28 @@ const PRODUCT_CATEGORY_MAX_LENGTH = 100;
 const PRODUCT_SKU_MAX_LENGTH = 64;
 const PRODUCT_IMAGE_URL_MAX_LENGTH = 2048;
 const PRODUCT_MAX_IMAGES = 10;
+const MAX_OWNER_SEARCH_LEN = 100;
+
+function escapeRegex(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function parseFiniteQueryNumber(value) {
+  if (
+    value === undefined ||
+    value === null ||
+    Array.isArray(value) ||
+    typeof value === "object" ||
+    typeof value === "boolean"
+  ) {
+    return null;
+  }
+  if (typeof value === "string" && value.trim() === "") {
+    return null;
+  }
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
 
 function hasOwn(obj, key) {
   return Object.prototype.hasOwnProperty.call(obj, key);
@@ -493,19 +515,30 @@ exports.createProduct = async (req, res, next) => {
 // Get list of products with optional query filters
 exports.getProducts = async (req, res, next) => {
   try {
-    const { q, category, minPrice, maxPrice, inStock } = req.query;
+    const { q, category, minPrice, maxPrice, inStock } = req.query || {};
     const filter = {};
 
-    if (q)
-      filter.$or = [
-        { name: new RegExp(q, "i") },
-        { description: new RegExp(q, "i") },
-      ];
-    if (category) filter.category = category;
-    if (minPrice)
-      filter.price = { ...(filter.price || {}), $gte: Number(minPrice) };
-    if (maxPrice)
-      filter.price = { ...(filter.price || {}), $lte: Number(maxPrice) };
+    if (typeof q === "string") {
+      const cleanQ = q.trim().slice(0, MAX_OWNER_SEARCH_LEN);
+      if (cleanQ) {
+        const searchRegex = new RegExp(escapeRegex(cleanQ), "i");
+        filter.$or = [{ name: searchRegex }, { description: searchRegex }];
+      }
+    }
+    if (typeof category === "string") {
+      const cleanCategory = category.trim();
+      if (cleanCategory) {
+        filter.category = cleanCategory;
+      }
+    }
+    const parsedMinPrice = parseFiniteQueryNumber(minPrice);
+    if (parsedMinPrice !== null) {
+      filter.price = { ...(filter.price || {}), $gte: parsedMinPrice };
+    }
+    const parsedMaxPrice = parseFiniteQueryNumber(maxPrice);
+    if (parsedMaxPrice !== null) {
+      filter.price = { ...(filter.price || {}), $lte: parsedMaxPrice };
+    }
     if (inStock === "true") filter.stock = { $gt: 0 };
 
     const products = await Product.find({

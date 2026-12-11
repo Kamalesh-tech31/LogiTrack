@@ -117,7 +117,7 @@ async function upsertOtpDocument(email) {
     { returnDocument: "after", upsert: true, runValidators: true },
   );
 
-  console.log("Sending OTP to:", normalizedEmail);
+  console.log("Sending registration OTP email");
 
   try {
     const transporter = nodemailer.createTransport({
@@ -137,9 +137,12 @@ async function upsertOtpDocument(email) {
       html: buildOtpEmailHtml(otp, OTP_EXPIRY_MINUTES),
     });
 
-    console.log("Email result:", result);
+    console.log("Registration OTP email dispatched");
   } catch (error) {
-    console.error("Brevo Error:", error);
+    console.error(
+      "Registration OTP email delivery failed:",
+      error?.message || "Unknown error",
+    );
     throw error;
   }
 

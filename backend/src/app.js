@@ -1,4 +1,5 @@
 const express = require("express");
+const mongoose = require("mongoose");
 const deliveryAgentRoutes = require("./routes/deliveryAgents");
 const adminRoutes = require("./routes/adminRoutes");
 
@@ -35,21 +36,29 @@ const notificationRoutes = require("./routes/notificationRoutes");
 ========================= */
 const app = express();
 
-// Trust proxy configuration for reverse proxies / load balancers (defaults to OFF)
-const trustProxySetting = process.env.TRUST_PROXY;
-if (trustProxySetting === "true" || trustProxySetting === "1") {
-  app.set("trust proxy", 1);
-} else if (
-  trustProxySetting &&
-  trustProxySetting !== "false" &&
-  trustProxySetting !== "0" &&
-  trustProxySetting !== "off"
-) {
-  const numericHops = Number(trustProxySetting);
-  app.set("trust proxy", Number.isNaN(numericHops) ? trustProxySetting : numericHops);
-} else {
-  app.set("trust proxy", false);
+function resolveTrustProxy(rawSetting) {
+  const normalized = String(rawSetting ?? "").trim().toLowerCase();
+  if (normalized === "true" || normalized === "1") {
+    return 1;
+  }
+  if (
+    normalized === "" ||
+    normalized === "false" ||
+    normalized === "0" ||
+    normalized === "off"
+  ) {
+    return false;
+  }
+  const numericHops = Number(normalized);
+  if (Number.isInteger(numericHops) && numericHops > 0) {
+    return numericHops;
+  }
+  return String(rawSetting).trim();
 }
+
+// Trust proxy configuration for reverse proxies / load balancers (defaults to OFF)
+app.set("trust proxy", resolveTrustProxy(process.env.TRUST_PROXY));
+app.resolveTrustProxy = resolveTrustProxy;
 
 /* =========================
    Global Middleware
@@ -69,12 +78,16 @@ app.use(requestLogger);
    Health Routes
 ========================= */
 app.get("/health", (req, res) => {
-  res.status(200).json({
-    success: true,
-    message: "Server is running",
-    uptime: process.uptime(),
-    timestamp: new Date().toISOString(),
-    database: "MongoDB",
+  if (mongoose.connection.readyState === 1) {
+    return res.status(200).json({
+      status: "ok",
+      db: "connected",
+      uptime: process.uptime(),
+    });
+  }
+  return res.status(503).json({
+    status: "degraded",
+    db: "disconnected",
   });
 });
 

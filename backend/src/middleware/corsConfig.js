@@ -1,30 +1,44 @@
 const cors = require("cors");
 
-const allowedOrigins = [
-  "http://localhost:3000",
-  "http://localhost:3001",
-  "http://localhost:3002",
-  "http://127.0.0.1:3000",
-  "http://127.0.0.1:3001",
-  "http://127.0.0.1:3002",
-  process.env.FRONTEND_URL,
-].filter(Boolean);
+function normalizeOrigin(origin) {
+  return String(origin || "")
+    .trim()
+    .replace(/\/+$/, "");
+}
+
+function getAllowedOrigins() {
+  const configured = [process.env.FRONTEND_URL];
+  if (process.env.CORS_ORIGINS) {
+    configured.push(...String(process.env.CORS_ORIGINS).split(","));
+  }
+  return configured
+    .map(normalizeOrigin)
+    .filter((entry) => Boolean(entry) && entry !== "*");
+}
 
 const corsOptions = {
   origin: (origin, callback) => {
     // Allow requests with no origin (mobile apps, Postman, curl, server-to-server)
     if (!origin) return callback(null, true);
 
-    if (
-      allowedOrigins.includes(origin) ||
-      /^http:\/\/localhost:\d+$/.test(origin) ||
-      /^http:\/\/127\.0\.0\.1:\d+$/.test(origin) ||
-      /^http:\/\/192\.168\.\d+\.\d+:\d+$/.test(origin)
-    ) {
+    const normalizedOrigin = normalizeOrigin(origin);
+    const allowedOrigins = getAllowedOrigins();
+
+    if (allowedOrigins.includes(normalizedOrigin)) {
       return callback(null, true);
     }
 
-    return callback(null, true); // Allow during development
+    if (process.env.NODE_ENV !== "production") {
+      if (
+        normalizedOrigin === "http://localhost:3000" ||
+        /^http:\/\/localhost:\d+$/.test(normalizedOrigin) ||
+        /^http:\/\/127\.0\.0\.1:\d+$/.test(normalizedOrigin)
+      ) {
+        return callback(null, true);
+      }
+    }
+
+    return callback(null, false);
   },
   credentials: true,
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],

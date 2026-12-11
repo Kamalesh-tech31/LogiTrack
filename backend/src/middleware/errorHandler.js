@@ -12,7 +12,9 @@ const MULTER_BAD_REQUEST_MESSAGES = {
 };
 
 const errorHandler = (err, req, res, next) => {
-  console.error("Error:", err);
+  console.error(
+    `[ErrorHandler] ${req.method} ${req.path}: ${err?.message || "Unknown error"}`,
+  );
 
   /* =========================
      Multer Upload Errors
