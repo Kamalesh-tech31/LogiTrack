@@ -48,6 +48,39 @@ export interface CustomerProduct {
   images?: string[];
   isActive?: boolean;
   createdAt?: string;
+  sellerName?: string | null;
+  related?: CustomerProduct[];
+}
+
+export type CustomerProductSort = "newest" | "price_asc" | "price_desc" | "name";
+
+export interface CustomerProductsQuery {
+  q?: string;
+  category?: string;
+  minPrice?: number;
+  maxPrice?: number;
+  inStock?: boolean;
+  sort?: CustomerProductSort;
+  page?: number;
+  limit?: number;
+}
+
+export interface PaginatedCustomerProducts {
+  items: CustomerProduct[];
+  total: number;
+  page: number;
+  pages: number;
+  limit: number;
+}
+
+export interface ProductCategoryCount {
+  category: string;
+  count: number;
+}
+
+export interface ProductCategoriesResponse {
+  categories: ProductCategoryCount[];
+  totalProducts: number;
 }
 
 export interface CustomerOrderItem {
@@ -305,7 +338,62 @@ export async function fetchOrders(search?: string): Promise<CustomerOrderSummary
 }
 
 export async function fetchProducts(): Promise<CustomerProduct[]> {
-  return apiRequest<CustomerProduct[]>("/api/customer/products");
+  const res = await apiRequest<CustomerProduct[] | PaginatedCustomerProducts>(
+    "/api/customer/products?inStock=true&limit=48",
+  );
+  return Array.isArray(res) ? res : (Array.isArray(res?.items) ? res.items : []);
+}
+
+export async function fetchCustomerProducts(
+  query: CustomerProductsQuery = {},
+): Promise<PaginatedCustomerProducts> {
+  const params = new URLSearchParams();
+  if (query.q && query.q.trim()) params.set("q", query.q.trim());
+  if (query.category && query.category.trim()) {
+    params.set("category", query.category.trim());
+  }
+  if (typeof query.minPrice === "number" && Number.isFinite(query.minPrice)) {
+    params.set("minPrice", String(query.minPrice));
+  }
+  if (typeof query.maxPrice === "number" && Number.isFinite(query.maxPrice)) {
+    params.set("maxPrice", String(query.maxPrice));
+  }
+  if (query.inStock) params.set("inStock", "true");
+  if (query.sort) params.set("sort", query.sort);
+  if (typeof query.page === "number" && Number.isFinite(query.page)) {
+    params.set("page", String(query.page));
+  }
+  if (typeof query.limit === "number" && Number.isFinite(query.limit)) {
+    params.set("limit", String(query.limit));
+  }
+  const qs = params.toString();
+  const path = qs ? `/api/customer/products?${qs}` : "/api/customer/products";
+  const res = await apiRequest<CustomerProduct[] | PaginatedCustomerProducts>(path);
+  if (Array.isArray(res)) {
+    return {
+      items: res,
+      total: res.length,
+      page: 1,
+      pages: res.length > 0 ? 1 : 0,
+      limit: res.length || 12,
+    };
+  }
+  return {
+    items: Array.isArray(res?.items) ? res.items : [],
+    total: Number(res?.total || 0),
+    page: Number(res?.page || 1),
+    pages: Number(res?.pages || 0),
+    limit: Number(res?.limit || 12),
+  };
+}
+
+export async function fetchCustomerProductCategories(
+  inStockOnly?: boolean,
+): Promise<ProductCategoriesResponse> {
+  const path = inStockOnly
+    ? "/api/customer/products/categories?inStock=true"
+    : "/api/customer/products/categories";
+  return apiRequest<ProductCategoriesResponse>(path);
 }
 
 export async function fetchCustomerProductById(id: string): Promise<CustomerProduct> {
