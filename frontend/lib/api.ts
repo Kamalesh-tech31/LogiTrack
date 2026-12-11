@@ -183,8 +183,12 @@ export interface InventoryMutationResult {
   history: InventoryHistoryEntry;
 }
 
-export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+const RAW_NEXT_PUBLIC_API_URL =
+  typeof process.env.NEXT_PUBLIC_API_URL === "string"
+    ? process.env.NEXT_PUBLIC_API_URL.trim().replace(/\/+$/, "")
+    : "";
+
+const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
 export interface DashboardData {
   activeDeliveries: number;
@@ -256,11 +260,27 @@ export interface CustomerAnalyticsSummary {
   }>;
 }
 
-function getApiBaseUrl() {
-  return API_BASE_URL;
+export function getApiBaseUrl(): string {
+  if (RAW_NEXT_PUBLIC_API_URL) {
+    return RAW_NEXT_PUBLIC_API_URL;
+  }
+  if (
+    process.env.NODE_ENV === "production" &&
+    typeof window !== "undefined" &&
+    !LOCAL_HOSTNAMES.has(window.location.hostname)
+  ) {
+    throw new Error(
+      "NEXT_PUBLIC_API_URL is not configured for production deployment.",
+    );
+  }
+  return "http://localhost:8000";
 }
 
-async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+async function apiRequest<T>(
+  path: string,
+  init?: RequestInit,
+  options?: { unwrapData?: boolean },
+): Promise<T> {
   const token =
     typeof window !== "undefined" ? localStorage.getItem("token") : null;
 
@@ -319,7 +339,12 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
     throw new Error("Invalid response received from server. Please try again.");
   }
 
-  if (json && typeof json === "object" && "data" in json) {
+  if (
+    options?.unwrapData !== false &&
+    json &&
+    typeof json === "object" &&
+    "data" in json
+  ) {
     return (json as { data: T }).data;
   }
 
@@ -787,15 +812,25 @@ export async function bulkClaimOrders(
   data: DeliveryRecord[];
   message: string;
 }> {
-  return apiRequest<any>("/api/deliveries/bulk-claim", {
-    method: "POST",
-    body: JSON.stringify({
-      orderIds,
-      latitude: coords.latitude,
-      longitude: coords.longitude,
-      accuracy: coords.accuracy,
-    }),
-  });
+  return apiRequest<{
+    success: boolean;
+    batchId: string;
+    count: number;
+    data: DeliveryRecord[];
+    message: string;
+  }>(
+    "/api/deliveries/bulk-claim",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        orderIds,
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+        accuracy: coords.accuracy,
+      }),
+    },
+    { unwrapData: false },
+  );
 }
 
 export async function checkAgentAvailability(

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import {
   Package,
   Truck,
@@ -50,38 +50,37 @@ export default function NearbyBulkModal({
 }: NearbyBulkModalProps) {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const [nearbyData, setNearbyData] = useState<NearbyOrdersResponse | null>(null);
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState<"all" | "1km" | "2km" | "3km">("all");
 
+  const loadNearbyOrders = useCallback(async () => {
+    if (!primaryOrderId) return;
+    setLoading(true);
+    setFetchError(null);
+    try {
+      const res = await fetchNearbyOrders(primaryOrderId);
+      setNearbyData(res);
+      // Default: select same-warehouse and within 1km candidates for agent convenience
+      const initialSelect = (res.allCandidates || [])
+        .filter((o) => o.isSameWarehouse || o.distanceKm <= 1.0)
+        .map((o) => o.id);
+      setSelectedOrderIds(initialSelect);
+    } catch (err: any) {
+      console.warn("Failed to load nearby bulk orders:", err);
+      setNearbyData(null);
+      setSelectedOrderIds([]);
+      setFetchError(err?.message || "Failed to load nearby orders.");
+    } finally {
+      setLoading(false);
+    }
+  }, [primaryOrderId]);
+
   useEffect(() => {
     if (!isOpen || !primaryOrderId) return;
-
-    let isMounted = true;
-    setLoading(true);
-
-    fetchNearbyOrders(primaryOrderId)
-      .then((res) => {
-        if (isMounted) {
-          setNearbyData(res);
-          // Default: select same-warehouse and within 1km candidates for agent convenience
-          const initialSelect = (res.allCandidates || [])
-            .filter((o) => o.isSameWarehouse || o.distanceKm <= 1.0)
-            .map((o) => o.id);
-          setSelectedOrderIds(initialSelect);
-        }
-      })
-      .catch((err) => {
-        console.warn("Failed to load nearby bulk orders:", err);
-      })
-      .finally(() => {
-        if (isMounted) setLoading(false);
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [isOpen, primaryOrderId]);
+    void loadNearbyOrders();
+  }, [isOpen, primaryOrderId, loadNearbyOrders]);
 
   if (!isOpen) return null;
 
@@ -113,6 +112,19 @@ export default function NearbyBulkModal({
     setSelectedOrderIds([]);
   };
 
+  const handleSkipSingle = async () => {
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      await onSkipSingleOrder();
+      onClose();
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to continue with single delivery.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleConfirmBulk = async () => {
     if (submitting) return;
 
@@ -122,9 +134,7 @@ export default function NearbyBulkModal({
     );
 
     if (selectedOrderIds.length === 0) {
-      // If none selected, continue as single order
-      await onSkipSingleOrder();
-      onClose();
+      await handleSkipSingle();
       return;
     }
 
@@ -137,13 +147,20 @@ export default function NearbyBulkModal({
       const res = await bulkClaimOrders(allIdsToClaim, agentCoords);
       toast.dismiss("bulk-confirm");
       toast.success(
-        `Bulk delivery activated with ${allIdsToClaim.length} orders!`,
+        `Bulk delivery activated with ${res?.count ?? allIdsToClaim.length} orders!`,
       );
-      await onBulkConfirmed(res);
+      try {
+        await onBulkConfirmed(res);
+      } catch (refreshErr) {
+        console.warn("Bulk claim succeeded but delivery refresh failed:", refreshErr);
+      }
       onClose();
     } catch (err: any) {
       toast.dismiss("bulk-confirm");
       toast.error(err?.message || "Failed to create bulk delivery.");
+      if (err?.status === 409) {
+        void loadNearbyOrders();
+      }
     } finally {
       setSubmitting(false);
     }
@@ -201,6 +218,39 @@ export default function NearbyBulkModal({
               Calculating coordinate distances within 3 km
             </p>
           </div>
+        ) : fetchError ? (
+          <div className="rounded-2xl border border-red-500/30 bg-[#111214] p-8 text-center space-y-3">
+            <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-red-500/10 border border-red-500/30 text-red-400">
+              <AlertCircle className="h-5 w-5" />
+            </div>
+            <div>
+              <h4 className="text-sm font-bold text-white">
+                Could Not Load Nearby Orders
+              </h4>
+              <p className="text-xs text-[#A1A1AA] mt-1 max-w-sm mx-auto">
+                {fetchError}
+              </p>
+            </div>
+            <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={submitting}
+                onClick={() => void loadNearbyOrders()}
+                className="border-[#2A2B30] bg-[#1A1B1E] hover:bg-[#23252A] text-white font-semibold text-xs rounded-xl px-5 cursor-pointer"
+              >
+                Retry
+              </Button>
+              <Button
+                type="button"
+                disabled={submitting}
+                onClick={handleSkipSingle}
+                className="bg-[#F97316] hover:bg-[#EA580C] text-white font-bold text-xs rounded-xl px-6 cursor-pointer"
+              >
+                Continue Single Delivery
+              </Button>
+            </div>
+          </div>
         ) : allCandidates.length === 0 ? (
           <div className="rounded-2xl border border-[#2A2B30] bg-[#111214] p-8 text-center space-y-3">
             <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[#1A1B1E] border border-[#2A2B30] text-[#A1A1AA]">
@@ -218,11 +268,9 @@ export default function NearbyBulkModal({
             <div className="pt-2">
               <Button
                 type="button"
-                onClick={async () => {
-                  await onSkipSingleOrder();
-                  onClose();
-                }}
-                className="bg-[#F97316] hover:bg-[#EA580C] text-white font-bold text-xs rounded-xl px-6"
+                disabled={submitting}
+                onClick={handleSkipSingle}
+                className="bg-[#F97316] hover:bg-[#EA580C] text-white font-bold text-xs rounded-xl px-6 cursor-pointer"
               >
                 Continue Single Delivery
               </Button>
@@ -402,10 +450,8 @@ export default function NearbyBulkModal({
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={async () => {
-                    await onSkipSingleOrder();
-                    onClose();
-                  }}
+                  disabled={submitting}
+                  onClick={handleSkipSingle}
                   className="flex-1 sm:flex-none border-[#2A2B30] bg-[#111214] hover:bg-[#1A1B1E] text-white text-xs font-semibold rounded-xl cursor-pointer"
                 >
                   Continue Single Order

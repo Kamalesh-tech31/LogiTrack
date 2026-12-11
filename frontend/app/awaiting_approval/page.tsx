@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Truck, CheckCircle2, Clock, XCircle, AlertTriangle, FileText, ArrowRight, MapPin } from "lucide-react";
 import Link from "next/link";
-import { API_BASE_URL } from "@/lib/api";
+import { getApiBaseUrl } from "@/lib/api";
 import { clearSession, handleUnauthorized, setSession } from "@/lib/session";
 
 interface DocumentType {
@@ -139,7 +139,7 @@ export default function AwaitingApprovalPage() {
           return;
         }
 
-        const response = await fetch(`${API_BASE_URL}/api/auth/me`, {
+        const response = await fetch(`${getApiBaseUrl()}/api/auth/me`, {
           headers: {
             Authorization: `Bearer ${token}`,
           },
